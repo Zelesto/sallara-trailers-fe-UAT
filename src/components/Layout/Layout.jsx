@@ -54,8 +54,6 @@ import {
   Search,
   AdminPanelSettings,
   People,
-  Receipt,
-  LocationOn,
   ReceiptLong as ReceiptLongIcon,
   AccountBalance as AccountBalanceIcon,
   Description as DescriptionIcon,
@@ -63,19 +61,13 @@ import {
   AddLocation as AddLocationIcon,
   Analytics as AnalyticsIcon,
   Receipt as PodIcon,
-  FileCopy as BatchIcon,
-  CheckCircle as FinalizeIcon,
   Pending as PendingIcon,
-  PersonAdd as PersonAddIcon,
   LocalShipping as LocalShippingIcon,
-  Merge as MergeIcon,
   Receipt as ReceiptIcon,
-  Tune as TuneIcon,
-
+  Assignment as WorkOrderIcon,
 } from '@mui/icons-material';
 import { useAuth } from '../../contexts/AuthContext';
 import { inventoryMovementService } from '../../services/inventoryMovementService';
-import FleetManagementIcon from './FleetManagementIcon';
 
 // Import your logo images
 import fullLogoImage from '../assets/img/PGSALogo.png';
@@ -245,75 +237,27 @@ const menuSections = [
     icon: <CarIcon sx={{ color: '#6B7280' }} />,
     items: [
       { text: 'Dashboard', icon: <DashboardIcon sx={{ color: '#6B7280' }} />, path: '/dashboard' },
-      {
-        text: 'Trips',
-        icon: <RouteIcon sx={{ color: '#6B7280' }} />,
-        path: '/trips',
-        subItems: [
-          { text: 'All Trips', path: '/trips', icon: <RouteIcon sx={{ color: '#6B7280' }} /> },
-          { text: 'Active Trips', path: '/trips?status=ACTIVE', icon: <Timeline sx={{ color: '#6B7280' }} /> },
-        ],
-      },
-      {
-        text: 'Load Management',
-        icon: <LocalShippingIcon sx={{ color: '#6B7280' }} />,
-        path: '/loads',
-        subItems: [
-          { text: 'All Loads', path: '/loads', icon: <LocalShippingIcon sx={{ color: '#6B7280' }} /> },
-          { text: 'New Load', path: '/loads/new', icon: <AddLocationIcon sx={{ color: '#6B7280' }} /> },
-          { text: 'Smart Merge', path: '/loads/merge', icon: <MergeIcon sx={{ color: '#6B7280' }} /> },
-        ],
-      },
-      {
-        text: 'POD Management',
-        icon: <PodIcon sx={{ color: '#6B7280' }} />,
-        path: '/pods',
-        subItems: [
-          { text: 'All PODs', path: '/pods', icon: <PodIcon sx={{ color: '#6B7280' }} /> },
-          { text: 'Create POD', path: '/pods/new', icon: <AddLocationIcon sx={{ color: '#6B7280' }} /> },
-        ],
-      },
-      {
-        text: 'Fuel Management',
-        icon: <FuelIcon sx={{ color: '#6B7280' }} />,
-        path: '/fuel/slips',
-        subItems: [
-          { text: 'All Fuel Slips', path: '/fuel/slips', icon: <FuelIcon sx={{ color: '#6B7280' }} /> },
-          { text: 'Add Fuel Slip', path: '/fuel/slips/add', icon: <AddLocationIcon sx={{ color: '#6B7280' }} /> },
-        ],
-      },
+      { text: 'Trips', icon: <RouteIcon sx={{ color: '#6B7280' }} />, path: '/trips' },
+      { text: 'Loads', icon: <LocalShippingIcon sx={{ color: '#6B7280' }} />, path: '/loads' },
+      { text: 'Proof of Delivery', icon: <PodIcon sx={{ color: '#6B7280' }} />, path: '/pods' },
+      { text: 'Fuel Slips', icon: <FuelIcon sx={{ color: '#6B7280' }} />, path: '/fuel/slips' },
+      { text: 'Work Orders', icon: <WorkOrderIcon sx={{ color: '#6B7280' }} />, path: '/work-orders' },
     ],
   },
   {
     title: 'Inventory',
     icon: <InventoryIcon sx={{ color: '#6B7280' }} />,
     items: [
-      { text: 'Inventory Items', icon: <InventoryIcon sx={{ color: '#6B7280' }} />, path: '/inventory' },
-      { text: 'Pending Approvals', icon: <PendingIcon sx={{ color: '#6B7280' }} />, path: '/inventory/movements?status=PENDING' },
+      { text: 'Items', icon: <InventoryIcon sx={{ color: '#6B7280' }} />, path: '/inventory' },
+      { text: 'Stock Movements', icon: <PendingIcon sx={{ color: '#6B7280' }} />, path: '/inventory/movements' },
     ],
   },
   {
     title: 'Assets',
     icon: <DirectionsCar sx={{ color: '#6B7280' }} />,
     items: [
-      { 
-        text: 'Vehicles', 
-        icon: <CarIcon sx={{ color: '#6B7280' }} />, 
-        path: '/vehicles',
-        subItems: [
-          { text: 'All Vehicles', path: '/vehicles', icon: <CarIcon sx={{ color: '#6B7280' }} /> },
-          { text: 'Vehicle Management', path: '/vehicleManagement', icon: <CarIcon sx={{ color: '#6B7280' }} /> },
-        ],
-      },
-      { 
-        text: 'Drivers', 
-        icon: <Person sx={{ color: '#6B7280' }} />, 
-        path: '/drivers',
-        subItems: [
-          { text: 'All Drivers', path: '/drivers', icon: <Person sx={{ color: '#6B7280' }} /> },
-          { text: 'Driver Management', path: '/driverManagement', icon: <FleetManagementIcon sx={{ color: '#6B7280' }} /> },
-        ],
-      },
+      { text: 'Vehicles', icon: <CarIcon sx={{ color: '#6B7280' }} />, path: '/vehicles' },
+      { text: 'Drivers', icon: <Person sx={{ color: '#6B7280' }} />, path: '/drivers' },
     ],
   },
   {
@@ -321,7 +265,6 @@ const menuSections = [
     icon: <People sx={{ color: '#6B7280' }} />,
     items: [
       { text: 'All Customers', icon: <People sx={{ color: '#6B7280' }} />, path: '/customers' },
-      { text: 'Add Customer', icon: <PersonAddIcon sx={{ color: '#6B7280' }} />, path: '/customers/new' },
     ],
   },
   {
@@ -330,6 +273,7 @@ const menuSections = [
     items: [
       { text: 'Finance Dashboard', icon: <DashboardIcon sx={{ color: '#6B7280' }} />, path: '/finance' },
       { text: 'Billing', icon: <ReceiptIcon sx={{ color: '#6B7280' }} />, path: '/billing' },
+      { text: 'Rates', icon: <MoneyIcon sx={{ color: '#6B7280' }} />, path: '/rates' },
       { text: 'Expenses', icon: <ReceiptLongIcon sx={{ color: '#6B7280' }} />, path: '/finance/expenses' },
       { text: 'Accounts', icon: <AccountBalanceIcon sx={{ color: '#6B7280' }} />, path: '/finance/accounts' },
       { text: 'Invoices', icon: <DescriptionIcon sx={{ color: '#6B7280' }} />, path: '/finance/invoices' },
@@ -338,34 +282,26 @@ const menuSections = [
     ],
   },
   {
-  title: 'Reports & Analytics',
-  icon: <AnalyticsIcon sx={{ color: '#6B7280' }} />,
-  items: [
-    {
-      text: 'Trip Analytics',
-      icon: <AnalyticsIcon sx={{ color: '#6B7280' }} />,
-      path: '/analytics/trips',
-    },
-    {
-      text: 'Reports Hub',
-      icon: <ReportsIcon sx={{ color: '#6B7280' }} />,
-      path: '/reports',
-      subItems: [
-        { text: 'All Reports',       path: '/reports',            icon: <ReportsIcon sx={{ color: '#6B7280' }} /> },
-        { text: 'Trip Reports',      path: '/reports?tab=trip',   icon: <RouteIcon sx={{ color: '#6B7280' }} /> },
-        { text: 'Load Reports',      path: '/reports?tab=load',   icon: <LocalShippingIcon sx={{ color: '#6B7280' }} /> },
-        { text: 'Fuel Reports',      path: '/reports?tab=fuel',   icon: <FuelIcon sx={{ color: '#6B7280' }} /> },
-        { text: 'Inventory Reports', path: '/reports?tab=inventory', icon: <InventoryIcon sx={{ color: '#6B7280' }} /> },
-        { text: 'Custom Pivot',        path: '/reports?tab=pivot',    icon: <TuneIcon sx={{ color: '#6B7280' }} /> },
-      ],
-    },
-  ],
-},
+    title: 'SOW Configuration',
+    icon: <DescriptionIcon sx={{ color: '#6B7280' }} />,
+    items: [
+      { text: 'SOW Templates', icon: <DescriptionIcon sx={{ color: '#6B7280' }} />, path: '/work-orders/templates' },
+    ],
+  },
+  {
+    title: 'Reports',
+    icon: <AnalyticsIcon sx={{ color: '#6B7280' }} />,
+    items: [
+      { text: 'Trip Analytics', icon: <AnalyticsIcon sx={{ color: '#6B7280' }} />, path: '/analytics/trips' },
+      { text: 'Trip Reports', icon: <RouteIcon sx={{ color: '#6B7280' }} />, path: '/reports/trips' },
+      { text: 'Reports Hub', icon: <ReportsIcon sx={{ color: '#6B7280' }} />, path: '/reports' },
+    ],
+  },
   {
     title: 'Administration',
     icon: <AdminPanelSettings sx={{ color: '#6B7280' }} />,
     items: [
-      { text: 'Users Management', icon: <People sx={{ color: '#6B7280' }} />, path: '/users' },
+      { text: 'Users', icon: <People sx={{ color: '#6B7280' }} />, path: '/users' },
       { text: 'System Settings', icon: <Settings sx={{ color: '#6B7280' }} />, path: '/settings' },
       { text: 'Logs & Audits', icon: <Timeline sx={{ color: '#6B7280' }} />, path: '/logs' },
     ],

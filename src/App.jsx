@@ -81,6 +81,8 @@ const Inventory = lazy(() => import("./pages/Inventory"));
 const StockMovementForm = lazy(() => import("./pages/StockMovementForm"));
 const MovementHistory = lazy(() => import("./pages/MovementHistory"));
 const Reports = lazy(() => import("./pages/Reports"));
+const RatesPage = lazy(() => import("./pages/RatesPage"));
+const WorkOrdersPage = lazy(() => import("./pages/WorkOrdersPage"));
 
 /* -------------------------------------------------------------------------- */
 /* Loading Fallback                                                            */
@@ -386,6 +388,11 @@ function App() {
                       <Route path="customers/:id" element={<CustomerDetails />} />
                       <Route path="customers/:id/edit" element={<CustomerForm />} />
 
+                      {/* Rates and work orders */}
+                      <Route path="rates" element={<RatesPage />} />
+                      <Route path="work-orders" element={<WorkOrdersPage />} />
+                      <Route path="work-orders/templates" element={<WorkOrdersPage templatesOnly />} />
+
                       {/* ============================================================ */}
                       {/* FUEL SLIP ROUTES */}
                       {/* ============================================================ */}
@@ -424,7 +431,6 @@ function App() {
                       <Route path="/reports" element={<Reports />} />
 
                       {/* Other */}
-                      <Route path="billing" element={<BillingPage />} />
                       <Route path="logs" element={<Logs />} />
                       <Route path="inventory" element={<Inventory />} />
                       <Route path="inventory/movements" element={<MovementHistory />} />
