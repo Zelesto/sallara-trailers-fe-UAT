@@ -23,6 +23,24 @@ function downloadBlob(blob, filename) {
 }
 
 /**
+ * Normalize the value returned by `api.post(...)` into a plain body object.
+ *
+ * Depending on how `api.js` is configured, `api.post` may resolve to:
+ *   - the Axios response   → { data: {success, content, ...}, status, ... }
+ *   - just the body        → { success, content, ... }
+ *
+ * This helper accepts both so reportService doesn't depend on the interceptor.
+ */
+function unwrapBody(result) {
+  if (!result || typeof result !== 'object') return result;
+  // If it looks like an Axios response, unwrap `.data`
+  if ('data' in result && ('status' in result || 'headers' in result || 'config' in result)) {
+    return result.data;
+  }
+  return result;
+}
+
+/**
  * POST to a report endpoint and return the HTML content.
  * Throws on non-object response, `success !== true`, or empty content.
  */
@@ -30,14 +48,16 @@ const generateHtmlReport = async (path, params = {}, label = 'report') => {
   try {
     console.log(`📤 Generating ${label}`, params);
 
-    const body = await api.post(path, null, {
+    const raw = await api.post(path, null, {
       params: { ...params, format: 'html' },
     });
+    const body = unwrapBody(raw);
 
     if (!body || typeof body !== 'object') {
       throw new Error('Report API returned a non-object response');
     }
     if (body.success !== true) {
+      // Surface a meaningful error if the backend supplied one
       throw new Error(body.error || 'Report generation failed');
     }
 
@@ -66,7 +86,19 @@ const downloadPdfReport = async (path, params = {}, filename, label = 'report') 
       responseType: 'blob',
     });
 
-    return downloadBlob(response.data, filename);
+    // With responseType:'blob', the interceptor usually still returns
+    // the full Axios response. Support both shapes defensively.
+    const blob = response?.data instanceof Blob
+      ? response.data
+      : response instanceof Blob
+        ? response
+        : null;
+
+    if (!blob) {
+      throw new Error('Report API returned an invalid PDF payload');
+    }
+
+    return downloadBlob(blob, filename);
   } catch (error) {
     console.error(`❌ Error downloading ${label} PDF:`, error);
     throw error;
@@ -103,23 +135,23 @@ export const reportService = {
     return generateHtmlReport('/reports/fuel', params, 'fuel report');
   },
 
+  // ============================================================
+  // ANALYTICS — PIVOT
+  // ============================================================
 
-// ============================================================
-// ANALYTICS — PIVOT
-// ============================================================
+  generatePivotReport: async (params = {}) =>
+    generateHtmlReport('/reports/analytics/pivot', params, 'pivot report'),
 
-generatePivotReport: async (params = {}) =>
-  generateHtmlReport('/reports/analytics/pivot', params, 'pivot report'),
+  downloadPivotReportPDF: async (params = {}) =>
+    downloadPdfReport(
+      '/reports/analytics/pivot/pdf',
+      params,
+      `pivot-${params.entity || 'report'}-${params.groupBy || 'group'}${
+        params.pivotBy ? '-by-' + params.pivotBy : ''
+      }.pdf`,
+      'pivot report'
+    ),
 
-downloadPivotReportPDF: async (params = {}) =>
-  downloadPdfReport(
-    '/reports/analytics/pivot/pdf',
-    params,
-    `pivot-${params.entity || 'report'}-${params.groupBy || 'group'}${
-      params.pivotBy ? '-by-' + params.pivotBy : ''
-    }.pdf`,
-    'pivot report'
-  ),
   // ============================================================
   // TRIPS / LOADS / FUEL — PDF
   // ============================================================
