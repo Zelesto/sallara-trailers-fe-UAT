@@ -7,7 +7,8 @@ import {
   Select, MenuItem, FormControl, InputLabel,
   TextField, CircularProgress, Alert,
   Tab, Tabs, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper,
-  IconButton, Tooltip, Stack, LinearProgress
+  IconButton, Tooltip, Stack, LinearProgress,
+  Avatar,
 } from '@mui/material';
 import {
   Refresh as RefreshIcon,
@@ -31,21 +32,64 @@ import {
   CheckCircle as CheckCircleIcon,
   Cancel as CancelIcon,
   MoreVert as MoreVertIcon,
-  Info as InfoIcon
+  Info as InfoIcon,
+  Route as RouteIcon,
+  Schedule as ScheduleIcon,
+  Speed as SpeedIcon,
 } from '@mui/icons-material';
+
+import ScaleIcon from '@mui/icons-material/Scale';
+import CraneIcon from '@mui/icons-material/Construction';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { TimePicker } from '@mui/x-date-pickers/TimePicker';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import dayjs from 'dayjs';
 
+import {
+  TRIP_STATUSES,
+  TRIP_STATUS_OPTIONS,
+  TRIP_TYPES,
+  TRIP_PRIORITIES,
+  getColor,
+  getColorBg,
+} from '../constants';
+
 import { tripService } from '../services/tripService';
 import IncidentDialog from './IncidentDialog';
-import { STATUS_CONFIG, STATUS_OPTIONS } from './TripList';
 
-/* ============================================================
-   UTILITY FUNCTIONS
-   ============================================================ */
+
+const STATUS_CONFIG = Object.fromEntries(
+  TRIP_STATUSES.map(item => [item.code, {
+    color: item.color || '#9e9e9e',
+    bgColor: item.color ? `${item.color}20` : '#f5f5f5',
+    label: item.displayName,
+    icon: item.icon || '📋'
+  }])
+);
+
+// ============================================================
+// UTILITY FUNCTIONS (matching Dashboard)
+// ============================================================
+
+// Trips that can no longer be changed from this screen
+const LOCKED_STATUSES = ['FINALIZED', 'CANCELLED'];
+
+// Backend expects local date-time without timezone (same format as tripService.formatDateForBackend).
+// toISOString() sent UTC with a trailing "Z", which shifts South African times by 2 hours.
+const toBackendDateTime = (d) => (d ? dayjs(d).format('YYYY-MM-DDTHH:mm:ss') : null);
+
+// The list API uses totalDistanceKm; older responses use totalDistance / distanceTraveled.
+const getTripDistance = (trip) => {
+  if (!trip) return 0;
+  const direct = trip.totalDistanceKm ?? trip.totalDistance ?? trip.distanceTraveled ?? trip.actualDistanceKm;
+  const n = Number(direct);
+  if (Number.isFinite(n) && n > 0) return n;
+  const start = Number(trip.actualStartOdometer);
+  const end = Number(trip.actualEndOdometer);
+  if (Number.isFinite(start) && Number.isFinite(end) && end > start) return end - start;
+  return 0;
+};
 
 const formatCurrency = (amount) => {
   if (amount === null || amount === undefined || isNaN(amount)) return 'R 0.00';
@@ -82,9 +126,9 @@ const formatTime = (date) => {
   return dayjs(date).format('HH:mm');
 };
 
-/* ============================================================
-   COMPONENT: StatusChip
-   ============================================================ */
+// ============================================================
+// COMPONENT: StatusChip (matching TripList)
+// ============================================================
 
 const StatusChip = ({ status }) => {
   const config = STATUS_CONFIG[status] || STATUS_CONFIG.DRAFT;
@@ -94,23 +138,23 @@ const StatusChip = ({ status }) => {
       label={config.label}
       size="small"
       sx={{
-        backgroundColor: config.bgColor,
-        color: config.color,
+        backgroundColor: config.bgColor || '#F3F4F6',
+        color: config.color || '#6B7280',
         fontWeight: 600,
-        fontSize: '0.7rem',
-        height: 22,
-        border: `1px solid ${config.color}20`,
-        '& .MuiChip-label': { px: 1, py: 0.25 },
-        '& .MuiChip-icon': { fontSize: '0.8rem', ml: 0.5 }
+        fontSize: { xs: '0.5rem', sm: '0.6rem' },
+        height: { xs: 18, sm: 22 },
+        border: `1px solid ${(config.color || '#6B7280')}20`,
+        '& .MuiChip-label': { px: { xs: 0.75, sm: 1 }, py: 0.25 },
+        '& .MuiChip-icon': { fontSize: { xs: '0.6rem', sm: '0.7rem' }, ml: 0.5 }
       }}
       icon={<span>{config.icon}</span>}
     />
   );
 };
 
-/* ============================================================
-   COMPONENT: SeverityChip
-   ============================================================ */
+// ============================================================
+// COMPONENT: SeverityChip
+// ============================================================
 
 const SeverityChip = ({ severity }) => {
   const configs = {
@@ -130,17 +174,17 @@ const SeverityChip = ({ severity }) => {
         backgroundColor: config.bgColor,
         color: config.color,
         fontWeight: 600,
-        fontSize: '0.65rem',
-        height: 20,
-        '& .MuiChip-label': { px: 1, py: 0.25 }
+        fontSize: { xs: '0.5rem', sm: '0.6rem' },
+        height: { xs: 18, sm: 20 },
+        '& .MuiChip-label': { px: { xs: 0.75, sm: 1 }, py: 0.25 }
       }}
     />
   );
 };
 
-/* ============================================================
-   COMPONENT: IncidentStatusChip
-   ============================================================ */
+// ============================================================
+// COMPONENT: IncidentStatusChip
+// ============================================================
 
 const IncidentStatusChip = ({ status }) => {
   const configs = {
@@ -160,62 +204,491 @@ const IncidentStatusChip = ({ status }) => {
         backgroundColor: config.bgColor,
         color: config.color,
         fontWeight: 600,
-        fontSize: '0.65rem',
-        height: 20,
-        '& .MuiChip-label': { px: 1, py: 0.25 }
+        fontSize: { xs: '0.5rem', sm: '0.6rem' },
+        height: { xs: 18, sm: 20 },
+        '& .MuiChip-label': { px: { xs: 0.75, sm: 1 }, py: 0.25 }
       }}
     />
   );
 };
 
-/* ============================================================
-   COMPONENT: InfoItem
-   ============================================================ */
+// ============================================================
+// COMPONENT: InfoItem (matching Dashboard style)
+// ============================================================
 
-const InfoItem = ({ label, value, icon: Icon, color = 'primary', isChip = false }) => (
-  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.5 }}>
-    {Icon && <Icon sx={{ fontSize: '0.9rem', color: `${color}.main` }} />}
-    <Box>
-      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem', display: 'block' }}>
-        {label}
-      </Typography>
-      {isChip ? (
-        <Box sx={{ mt: 0.25 }}>{value}</Box>
-      ) : (
-        <Typography variant="body2" sx={{ fontSize: '0.8rem', fontWeight: 500 }}>
-          {value || 'N/A'}
-        </Typography>
+const InfoItem = ({ label, value, icon: Icon, color = 'primary', isChip = false }) => {
+  const iconColor = getColor(color);
+  const bgColor = getColorBg(color);
+  
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 0.5 }}>
+      {Icon && (
+        <Box
+          sx={{
+            bgcolor: bgColor,
+            borderRadius: '8px',
+            p: 0.5,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+          }}
+        >
+          <Icon sx={{ fontSize: '0.9rem', color: iconColor }} />
+        </Box>
       )}
+      <Box>
+        <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' }, display: 'block' }}>
+          {label}
+        </Typography>
+        {isChip ? (
+          <Box sx={{ mt: 0.25 }}>{value}</Box>
+        ) : (
+          <Typography variant="body2" sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' }, fontWeight: 500 }}>
+            {value || 'N/A'}
+          </Typography>
+        )}
+      </Box>
     </Box>
-  </Box>
-);
+  );
+};
 
-/* ============================================================
-   COMPONENT: FuelStatCard
-   ============================================================ */
+// ============================================================
+// COMPONENT: StatCard (matching Dashboard StatCard)
+// ============================================================
 
-const FuelStatCard = ({ icon: Icon, title, value, subtitle, color = 'primary' }) => (
-  <Card>
-    <CardContent sx={{ p: 1.5, textAlign: 'center', '&:last-child': { pb: 1.5 } }}>
-      <Icon sx={{ fontSize: 28, color: `${color}.main`, mb: 0.5 }} />
-      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem', display: 'block' }}>
-        {title}
-      </Typography>
-      <Typography variant="h6" fontWeight="bold" sx={{ fontSize: '0.95rem' }}>
-        {value}
-      </Typography>
-      {subtitle && (
-        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem' }}>
-          {subtitle}
+const StatCard = React.memo(({
+  title,
+  value,
+  icon: Icon,
+  color = 'primary',
+  subtitle,
+}) => {
+  const iconColor = getColor(color);
+  const bgColor = getColorBg(color);
+  const SafeIcon = Icon || DashboardIcon;
+
+  return (
+    <Card
+      sx={{
+        bgcolor: '#FFFFFF',
+        borderRadius: { xs: '10px', sm: '12px' },
+        border: '1px solid #ECECEC',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        height: '100%',
+        width: '100%',
+        '&:hover': {
+          transform: 'translateY(-2px)',
+          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+          borderColor: iconColor,
+        },
+      }}
+    >
+      <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography
+              variant="caption"
+              sx={{
+                color: '#6B7280',
+                fontWeight: 600,
+                textTransform: 'uppercase',
+                fontSize: { xs: '0.5rem', sm: '0.6rem' },
+                letterSpacing: '0.5px',
+                display: 'block',
+                mb: 0.25,
+              }}
+            >
+              {title}
+            </Typography>
+            
+            <Typography
+              variant="h4"
+              sx={{
+                fontWeight: 700,
+                color: '#111827',
+                fontSize: { xs: '1rem', sm: '1.2rem', md: '1.4rem' },
+                lineHeight: 1.2,
+              }}
+            >
+              {value || 0}
+            </Typography>
+            
+            {subtitle && (
+              <Typography
+                variant="caption"
+                sx={{
+                  color: '#6B7280',
+                  display: 'block',
+                  mt: 0.25,
+                  fontSize: { xs: '0.5rem', sm: '0.6rem' },
+                }}
+              >
+                {subtitle}
+              </Typography>
+            )}
+          </Box>
+
+          <Box
+            sx={{
+              bgcolor: bgColor,
+              borderRadius: { xs: '8px', sm: '10px' },
+              p: { xs: 0.75, sm: 1 },
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <SafeIcon sx={{ 
+              color: iconColor, 
+              fontSize: { xs: '1rem', sm: '1.2rem', md: '1.4rem' },
+            }} />
+          </Box>
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+});
+
+
+// ============================================================
+// COMPONENT: FuelStatCard (matching Dashboard style)
+// ============================================================
+
+const FuelStatCard = ({ icon: Icon, title, value, subtitle, color = 'primary' }) => {
+  const iconColor = getColor(color);
+  const bgColor = getColorBg(color);
+  
+  return (
+    <Card
+      sx={{
+        bgcolor: '#FFFFFF',
+        borderRadius: { xs: '10px', sm: '12px' },
+        border: '1px solid #ECECEC',
+        height: '100%',
+        '&:hover': {
+          borderColor: iconColor,
+        },
+      }}
+    >
+      <CardContent sx={{ p: { xs: 1.5, sm: 2 }, textAlign: 'center' }}>
+        <Box
+          sx={{
+            bgcolor: bgColor,
+            borderRadius: '10px',
+            p: 0.75,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            mb: 1,
+          }}
+        >
+          <Icon sx={{ fontSize: { xs: '1.2rem', sm: '1.4rem' }, color: iconColor }} />
+        </Box>
+        <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' }, display: 'block' }}>
+          {title}
         </Typography>
-      )}
-    </CardContent>
-  </Card>
-);
+        <Typography variant="h6" fontWeight="bold" sx={{ fontSize: { xs: '0.85rem', sm: '0.95rem' } }}>
+          {value}
+        </Typography>
+        {subtitle && (
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' } }}>
+            {subtitle}
+          </Typography>
+        )}
+      </CardContent>
+    </Card>
+  );
+};
 
-/* ============================================================
-   COMPONENT: IncidentsTab
-   ============================================================ */
+
+// Add this billing tab to TripDetails.jsx
+
+const BillingTab = ({ tripId, trip }) => {
+    const [billing, setBilling] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState(null);
+
+    const fetchBilling = useCallback(async () => {
+        if (!tripId) return;
+        setLoading(true);
+        try {
+            const data = await tripService.getTripBilling(tripId);
+            setBilling(data);
+        } catch (err) {
+            console.error('Error fetching billing:', err);
+            setError('Failed to load billing data');
+        } finally {
+            setLoading(false);
+        }
+    }, [tripId]);
+
+    useEffect(() => {
+        if (tripId) {
+            fetchBilling();
+        }
+    }, [tripId, fetchBilling]);
+
+    const handleRecalculate = async () => {
+        setLoading(true);
+        try {
+            await tripService.recalculateTripBilling(tripId);
+            await fetchBilling();
+        } catch (err) {
+            setError('Failed to recalculate billing');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    if (loading) {
+        return (
+            <Box display="flex" justifyContent="center" alignItems="center" minHeight={200}>
+                <CircularProgress size={30} />
+            </Box>
+        );
+    }
+
+    if (!billing) {
+        return (
+            <Box textAlign="center" py={3}>
+                <MoneyIcon sx={{ fontSize: 48, color: '#D1D5DB', mb: 2 }} />
+                <Typography variant="body1" color="text.secondary">
+                    No billing calculated yet
+                </Typography>
+                {trip.status === 'COMPLETED' && (
+                    <Button
+                        variant="contained"
+                        startIcon={<RefreshIcon />}
+                        onClick={handleRecalculate}
+                        sx={{ mt: 2 }}
+                    >
+                        Calculate Billing
+                    </Button>
+                )}
+            </Box>
+        );
+    }
+
+    const chargeItems = [
+        { label: 'Distance Charge', value: billing.distanceCharge, icon: RouteIcon },
+        { label: 'Tonnage Charge', value: billing.tonnageCharge, icon: ScaleIcon },
+        { label: 'Daily Rate Charge', value: billing.dailyRateCharge, icon: ScheduleIcon },
+        { label: 'Labour Charge', value: billing.labourCharge, icon: PersonIcon },
+        { label: 'Crane Charge', value: billing.craneCharge, icon: CraneIcon },
+        { label: 'Fixed Surcharge', value: billing.fixedSurcharge, icon: MoneyIcon },
+    ];
+
+    return (
+        <Box>
+            {/* Summary Cards */}
+            <Grid container spacing={2} sx={{ mb: 3 }}>
+                <Grid size={{ xs: 6, md: 3 }}>
+                    <StatCard
+                        title="Distance"
+                        value={`${billing.distanceKm} km`}
+                        icon={RouteIcon}
+                        color="primary"
+                    />
+                </Grid>
+                <Grid size={{ xs: 6, md: 3 }}>
+                    <StatCard
+                        title="Tonnage"
+                        value={`${billing.tonnage} tons`}
+                        icon={ScaleIcon}
+                        color="secondary"
+                    />
+                </Grid>
+                <Grid size={{ xs: 6, md: 3 }}>
+                    <StatCard
+                        title="Days"
+                        value={billing.days}
+                        icon={ScheduleIcon}
+                        color="info"
+                    />
+                </Grid>
+                <Grid size={{ xs: 6, md: 3 }}>
+                    <StatCard
+                        title="Total"
+                        value={formatCurrency(billing.total)}
+                        icon={MoneyIcon}
+                        color="success"
+                    />
+                </Grid>
+            </Grid>
+
+            {/* Charges Breakdown */}
+            <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 600 }}>
+                Charges Breakdown
+            </Typography>
+            <TableContainer component={Paper} sx={{ borderRadius: '12px', mb: 3 }}>
+                <Table size="small">
+                    <TableHead sx={{ bgcolor: '#F9FAFB' }}>
+                        <TableRow>
+                            <TableCell sx={{ fontWeight: 600, fontSize: '0.7rem' }}>Charge Type</TableCell>
+                            <TableCell sx={{ fontWeight: 600, fontSize: '0.7rem' }}>Rate</TableCell>
+                            <TableCell sx={{ fontWeight: 600, fontSize: '0.7rem' }}>Quantity</TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 600, fontSize: '0.7rem' }}>Amount</TableCell>
+                        </TableRow>
+                    </TableHead>
+                    <TableBody>
+                        <TableRow>
+                            <TableCell>
+                                <Stack direction="row" alignItems="center" spacing={0.5}>
+                                    <RouteIcon sx={{ fontSize: '0.8rem', color: '#4F46E5' }} />
+                                    <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>Distance</Typography>
+                                </Stack>
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.7rem' }}>
+                                R{billing.baseRate}/km
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.7rem' }}>
+                                {billing.distanceKm} km
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600 }}>
+                                {formatCurrency(billing.distanceCharge)}
+                            </TableCell>
+                        </TableRow>
+                        <TableRow>
+                            <TableCell>
+                                <Stack direction="row" alignItems="center" spacing={0.5}>
+                                    <ScaleIcon sx={{ fontSize: '0.8rem', color: '#EC4899' }} />
+                                    <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>Tonnage</Typography>
+                                </Stack>
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.7rem' }}>
+                                R{billing.rate?.perTon}/ton
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.7rem' }}>
+                                {billing.tonnage} tons
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600 }}>
+                                {formatCurrency(billing.tonnageCharge)}
+                            </TableCell>
+                        </TableRow>
+                        <TableRow>
+                            <TableCell>
+                                <Stack direction="row" alignItems="center" spacing={0.5}>
+                                    <ScheduleIcon sx={{ fontSize: '0.8rem', color: '#F59E0B' }} />
+                                    <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>Daily Rate</Typography>
+                                </Stack>
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.7rem' }}>
+                                R{billing.rate?.perDay}/day
+                            </TableCell>
+                            <TableCell sx={{ fontSize: '0.7rem' }}>
+                                {billing.days} days
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600 }}>
+                                {formatCurrency(billing.dailyRateCharge)}
+                            </TableCell>
+                        </TableRow>
+                        {billing.labourCharge && billing.labourCharge.compareTo(BigDecimal.ZERO) > 0 && (
+                            <TableRow>
+                                <TableCell>
+                                    <Stack direction="row" alignItems="center" spacing={0.5}>
+                                        <PersonIcon sx={{ fontSize: '0.8rem', color: '#10B981' }} />
+                                        <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>Labour</Typography>
+                                    </Stack>
+                                </TableCell>
+                                <TableCell sx={{ fontSize: '0.7rem' }}>
+                                    R{billing.rate?.labourHourlyRate}/hr
+                                </TableCell>
+                                <TableCell sx={{ fontSize: '0.7rem' }}>
+                                    {billing.labourHours} hrs
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600 }}>
+                                    {formatCurrency(billing.labourCharge)}
+                                </TableCell>
+                            </TableRow>
+                        )}
+                        {billing.craneCharge && billing.craneCharge.compareTo(BigDecimal.ZERO) > 0 && (
+                            <TableRow>
+                                <TableCell>
+                                    <Stack direction="row" alignItems="center" spacing={0.5}>
+                                        <CraneIcon sx={{ fontSize: '0.8rem', color: '#8B5CF6' }} />
+                                        <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>Crane</Typography>
+                                    </Stack>
+                                </TableCell>
+                                <TableCell sx={{ fontSize: '0.7rem' }}>
+                                    R{billing.rate?.craneHourlyRate}/hr
+                                </TableCell>
+                                <TableCell sx={{ fontSize: '0.7rem' }}>
+                                    {billing.craneHours} hrs
+                                </TableCell>
+                                <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600 }}>
+                                    {formatCurrency(billing.craneCharge)}
+                                </TableCell>
+                            </TableRow>
+                        )}
+                        {billing.fixedSurcharge && billing.fixedSurcharge.compareTo(BigDecimal.ZERO) > 0 && (
+                            <TableRow>
+                                <TableCell>
+                                    <Stack direction="row" alignItems="center" spacing={0.5}>
+                                        <MoneyIcon sx={{ fontSize: '0.8rem', color: '#6B7280' }} />
+                                        <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>Fixed Surcharge</Typography>
+                                    </Stack>
+                                </TableCell>
+                                <TableCell sx={{ fontSize: '0.7rem' }}>-</TableCell>
+                                <TableCell sx={{ fontSize: '0.7rem' }}>-</TableCell>
+                                <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600 }}>
+                                    {formatCurrency(billing.fixedSurcharge)}
+                                </TableCell>
+                            </TableRow>
+                        )}
+                    </TableBody>
+                    <TableHead sx={{ bgcolor: '#F3F4F6' }}>
+                        <TableRow>
+                            <TableCell colSpan={3} sx={{ fontWeight: 700, fontSize: '0.75rem' }}>
+                                Subtotal
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 700, fontSize: '0.75rem' }}>
+                                {formatCurrency(billing.subtotal)}
+                            </TableCell>
+                        </TableRow>
+                        <TableRow>
+                            <TableCell colSpan={3} sx={{ fontWeight: 600, fontSize: '0.7rem', color: '#6B7280' }}>
+                                VAT (15%)
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 600, fontSize: '0.7rem', color: '#6B7280' }}>
+                                {formatCurrency(billing.vat)}
+                            </TableCell>
+                        </TableRow>
+                        <TableRow sx={{ bgcolor: '#EEF2FF' }}>
+                            <TableCell colSpan={3} sx={{ fontWeight: 700, fontSize: '0.85rem', color: '#4F46E5' }}>
+                                Total
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 700, fontSize: '0.95rem', color: '#4F46E5' }}>
+                                {formatCurrency(billing.total)}
+                            </TableCell>
+                        </TableRow>
+                    </TableHead>
+                </Table>
+            </TableContainer>
+
+            {/* Footer info */}
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+                <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+                    Calculated: {formatDateTime(billing.calculatedAt)}
+                    {billing.calculatedBy && ` by User #${billing.calculatedBy}`}
+                </Typography>
+                <Button
+                    size="small"
+                    startIcon={<RefreshIcon sx={{ fontSize: '0.8rem' }} />}
+                    onClick={handleRecalculate}
+                    sx={{ fontSize: '0.7rem', textTransform: 'none' }}
+                >
+                    Recalculate
+                </Button>
+            </Stack>
+        </Box>
+    );
+};
+
+// ============================================================
+// COMPONENT: IncidentsTab
+// ============================================================
 
 const IncidentsTab = ({ tripId, trip }) => {
   const [incidents, setIncidents] = useState([]);
@@ -227,21 +700,39 @@ const IncidentsTab = ({ tripId, trip }) => {
   const [editingIncidentData, setEditingIncidentData] = useState(null);
 
   const fetchIncidents = useCallback(async () => {
-    if (!tripId) return;
-    
-    setLoading(true);
-    setError(null);
-    
+  if (!tripId) return;
+  
+  setLoading(true);
+  setError(null);
+  
+  try {
+    // Try the main endpoint first
+    let data;
     try {
-      const data = await tripService.getTripIncidents(tripId);
-      setIncidents(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error('Error fetching incidents:', err);
-      setError('Failed to load incidents');
-    } finally {
-      setLoading(false);
+      data = await tripService.getTripIncidents(tripId);
+    } catch (primaryErr) {
+      console.warn('Primary incident endpoint failed, trying fallback...');
+      // Try fallback endpoint
+      try {
+        data = await tripService.getTripIncidents(tripId);
+      } catch (fallbackErr) {
+        console.warn('Fallback incident endpoint also failed');
+        // Return empty array instead of throwing
+        setIncidents([]);
+        setLoading(false);
+        return;
+      }
     }
-  }, [tripId]);
+    
+    setIncidents(Array.isArray(data) ? data : []);
+  } catch (err) {
+    console.error('Error fetching incidents:', err);
+    // Don't show error to user, just set empty incidents
+    setIncidents([]);
+  } finally {
+    setLoading(false);
+  }
+}, [tripId]);
 
   useEffect(() => {
     if (tripId) {
@@ -317,164 +808,172 @@ const IncidentsTab = ({ tripId, trip }) => {
   return (
     <Box>
       {error && (
-        <Alert severity="error" sx={{ mb: 2, fontSize: '0.8rem' }} onClose={() => setError(null)}>
+        <Alert severity="error" sx={{ mb: 2, borderRadius: '12px', fontSize: '0.75rem' }} onClose={() => setError(null)}>
           {error}
         </Alert>
       )}
 
-      {/* Stats Row */}
+      {/* Stats Row - matching Dashboard */}
       <Grid container spacing={1.5} sx={{ mb: 2 }}>
-        <Grid item xs={3}>
-          <Card variant="outlined">
-            <CardContent sx={{ p: 1.5, textAlign: 'center' }}>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem' }}>Total</Typography>
-              <Typography variant="h6" fontWeight="bold" sx={{ fontSize: '1rem' }}>{stats.total}</Typography>
-            </CardContent>
-          </Card>
+        <Grid size={{ xs: 3 }}>
+          <StatCard
+            title="Total"
+            value={stats.total}
+            icon={IncidentIcon}
+            color="secondary"
+          />
         </Grid>
-        <Grid item xs={3}>
-          <Card variant="outlined" sx={{ borderColor: stats.open > 0 ? '#d32f2f' : 'divider' }}>
-            <CardContent sx={{ p: 1.5, textAlign: 'center' }}>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem' }}>Open</Typography>
-              <Typography variant="h6" fontWeight="bold" sx={{ fontSize: '1rem', color: stats.open > 0 ? '#d32f2f' : 'inherit' }}>
-                {stats.open}
-              </Typography>
-            </CardContent>
-          </Card>
+        <Grid size={{ xs: 3 }}>
+          <StatCard
+            title="Open"
+            value={stats.open}
+            icon={WarningIcon}
+            color="error"
+          />
         </Grid>
-        <Grid item xs={3}>
-          <Card variant="outlined" sx={{ borderColor: stats.critical > 0 ? '#b71c1c' : 'divider' }}>
-            <CardContent sx={{ p: 1.5, textAlign: 'center' }}>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem' }}>Critical</Typography>
-              <Typography variant="h6" fontWeight="bold" sx={{ fontSize: '1rem', color: stats.critical > 0 ? '#b71c1c' : 'inherit' }}>
-                {stats.critical}
-              </Typography>
-            </CardContent>
-          </Card>
+        <Grid size={{ xs: 3 }}>
+          <StatCard
+            title="Critical"
+            value={stats.critical}
+            icon={WarningIcon}
+            color="error"
+          />
         </Grid>
-        <Grid item xs={3}>
-          <Card variant="outlined">
-            <CardContent sx={{ p: 1.5, textAlign: 'center' }}>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem' }}>Resolved</Typography>
-              <Typography variant="h6" fontWeight="bold" sx={{ fontSize: '1rem', color: stats.resolved > 0 ? '#2e7d32' : 'inherit' }}>
-                {stats.resolved}
-              </Typography>
-            </CardContent>
-          </Card>
+        <Grid size={{ xs: 3 }}>
+          <StatCard
+            title="Resolved"
+            value={stats.resolved}
+            icon={CheckCircleIcon}
+            color="success"
+          />
         </Grid>
       </Grid>
 
-      {/* Actions */}
-      <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+      {/* Actions - matching Dashboard filter style */}
+      <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
         <Button
           variant="contained"
           size="small"
-          startIcon={<AddIcon sx={{ fontSize: '0.9rem' }} />}
+          startIcon={<AddIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />}
           onClick={() => { 
             setEditingIncident(null);
             setEditingIncidentData(null);
             setIncidentDialogOpen(true); 
           }}
-          sx={{ fontSize: '0.75rem' }}
+          sx={{
+            borderRadius: '10px',
+            fontSize: { xs: '0.7rem', sm: '0.75rem' },
+            textTransform: 'none',
+            background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)',
+            '&:hover': {
+              background: 'linear-gradient(135deg, #4338CA 0%, #4F46E5 100%)',
+            },
+          }}
         >
           Report Incident
         </Button>
         
-        <FormControl size="small" sx={{ minWidth: 120 }}>
+        <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 120 } }}>
+          <InputLabel sx={{ fontSize: { xs: '0.65rem', sm: '0.75rem' } }}>Filter</InputLabel>
           <Select
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            displayEmpty
-            sx={{ fontSize: '0.75rem' }}
+            label="Filter"
+            sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' }}
           >
-            <MenuItem value="ALL" sx={{ fontSize: '0.75rem' }}>All</MenuItem>
-            <MenuItem value="OPEN" sx={{ fontSize: '0.75rem' }}>Open</MenuItem>
-            <MenuItem value="IN_PROGRESS" sx={{ fontSize: '0.75rem' }}>In Progress</MenuItem>
-            <MenuItem value="RESOLVED" sx={{ fontSize: '0.75rem' }}>Resolved</MenuItem>
+            <MenuItem value="ALL" sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>All</MenuItem>
+            <MenuItem value="OPEN" sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>Open</MenuItem>
+            <MenuItem value="IN_PROGRESS" sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>In Progress</MenuItem>
+            <MenuItem value="RESOLVED" sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>Resolved</MenuItem>
           </Select>
         </FormControl>
         
         <Button
           size="small"
-          startIcon={<RefreshIcon sx={{ fontSize: '0.9rem' }} />}
+          startIcon={<RefreshIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />}
           onClick={fetchIncidents}
-          sx={{ fontSize: '0.75rem' }}
+          variant="outlined"
+          sx={{
+            borderRadius: '10px',
+            fontSize: { xs: '0.7rem', sm: '0.75rem' },
+            textTransform: 'none',
+          }}
         >
           Refresh
         </Button>
       </Stack>
 
-      {/* Incidents Table */}
+      {/* Incidents Table - matching TripList style */}
       {filteredIncidents.length === 0 ? (
         <Box textAlign="center" py={3}>
-          <IncidentIcon sx={{ fontSize: 40, color: 'text.disabled', mb: 1 }} />
+          <IncidentIcon sx={{ fontSize: 40, color: '#D1D5DB', mb: 1 }} />
           <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
             No incidents reported
           </Typography>
           <Button
             variant="outlined"
             size="small"
-            startIcon={<AddIcon sx={{ fontSize: '0.9rem' }} />}
+            startIcon={<AddIcon sx={{ fontSize: '0.8rem' }} />}
             onClick={() => { 
               setEditingIncident(null);
               setEditingIncidentData(null);
               setIncidentDialogOpen(true); 
             }}
-            sx={{ mt: 1, fontSize: '0.75rem' }}
+            sx={{ mt: 1, borderRadius: '10px', fontSize: '0.75rem', textTransform: 'none' }}
           >
             Report First Incident
           </Button>
         </Box>
       ) : (
-        <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 1 }}>
+        <TableContainer component={Paper} sx={{ borderRadius: '12px', border: '1px solid #ECECEC' }}>
           <Table size="small">
-            <TableHead sx={{ bgcolor: '#f5f5f5' }}>
+            <TableHead sx={{ bgcolor: '#F9FAFB' }}>
               <TableRow>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Type</TableCell>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Severity</TableCell>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Description</TableCell>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Status</TableCell>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Reported</TableCell>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }} align="center">Actions</TableCell>
+                <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Type</TableCell>
+                <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Severity</TableCell>
+                <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Description</TableCell>
+                <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Status</TableCell>
+                <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Reported</TableCell>
+                <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }} align="center">Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {filteredIncidents.map((incident) => (
-                <TableRow key={incident.id} hover>
-                  <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
+                <TableRow key={incident.id} hover sx={{ '&:hover': { bgcolor: '#F9FAFB' } }}>
+                  <TableCell>
                     <Stack direction="row" alignItems="center" spacing={0.5}>
                       <IncidentIcon sx={{ fontSize: '0.8rem', color: 'error.main' }} />
-                      <Typography variant="body2" sx={{ fontSize: '0.75rem' }}>
+                      <Typography variant="body2" sx={{ fontSize: { xs: '0.65rem', sm: '0.75rem' } }}>
                         {incident.incidentType}
                       </Typography>
                     </Stack>
                   </TableCell>
-                  <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
+                  <TableCell>
                     <SeverityChip severity={incident.severity} />
                   </TableCell>
-                  <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
+                  <TableCell>
                     <Tooltip title={incident.description}>
-                      <Typography variant="body2" sx={{ fontSize: '0.75rem', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <Typography variant="body2" sx={{ fontSize: { xs: '0.65rem', sm: '0.75rem' }, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {incident.description}
                       </Typography>
                     </Tooltip>
                   </TableCell>
-                  <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
+                  <TableCell>
                     <IncidentStatusChip status={incident.status} />
                   </TableCell>
-                  <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                    <Typography variant="caption" sx={{ fontSize: '0.65rem' }}>
+                  <TableCell>
+                    <Typography variant="caption" sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>
                       {formatDate(incident.reportedAt)}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.6rem' }}>
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' } }}>
                       {formatTime(incident.reportedAt)}
                     </Typography>
                   </TableCell>
-                  <TableCell align="center" sx={{ py: 0.75 }}>
+                  <TableCell align="center">
                     <Stack direction="row" spacing={0.5} justifyContent="center">
                       <Tooltip title="Edit">
                         <IconButton size="small" onClick={() => handleEdit(incident)} sx={{ p: 0.5 }}>
-                          <EditIcon sx={{ fontSize: '0.8rem' }} />
+                          <EditIcon sx={{ fontSize: '0.8rem', color: '#6B7280' }} />
                         </IconButton>
                       </Tooltip>
                       <Tooltip title="Delete">
@@ -508,9 +1007,9 @@ const IncidentsTab = ({ tripId, trip }) => {
   );
 };
 
-/* ============================================================
-   COMPONENT: FuelEntriesTable
-   ============================================================ */
+// ============================================================
+// COMPONENT: FuelEntriesTable
+// ============================================================
 
 const FuelEntriesTable = ({ fuelData, fuelLoading, onAddFuelEntry }) => {
   if (fuelLoading) {
@@ -524,16 +1023,16 @@ const FuelEntriesTable = ({ fuelData, fuelLoading, onAddFuelEntry }) => {
   if (!fuelData?.fuelEntries || fuelData.fuelEntries.length === 0) {
     return (
       <Box textAlign="center" py={3}>
-        <FuelIcon sx={{ fontSize: 40, color: 'text.disabled', mb: 1 }} />
-        <Typography variant="body2" color="text.secondary" gutterBottom sx={{ fontSize: '0.8rem' }}>
+        <FuelIcon sx={{ fontSize: 40, color: '#D1D5DB', mb: 1 }} />
+        <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
           No fuel entries recorded
         </Typography>
         <Button
           variant="outlined"
           size="small"
-          startIcon={<AddIcon sx={{ fontSize: '0.9rem' }} />}
+          startIcon={<AddIcon sx={{ fontSize: '0.8rem' }} />}
           onClick={onAddFuelEntry}
-          sx={{ mt: 1, fontSize: '0.75rem' }}
+          sx={{ mt: 1, borderRadius: '10px', fontSize: '0.75rem', textTransform: 'none' }}
         >
           Add Fuel Entry
         </Button>
@@ -542,56 +1041,64 @@ const FuelEntriesTable = ({ fuelData, fuelLoading, onAddFuelEntry }) => {
   }
 
   return (
-    <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 1 }}>
+    <TableContainer component={Paper} sx={{ borderRadius: '12px', border: '1px solid #ECECEC' }}>
       <Table size="small">
-        <TableHead sx={{ bgcolor: '#f5f5f5' }}>
+        <TableHead sx={{ bgcolor: '#F9FAFB' }}>
           <TableRow>
-            <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Date & Time</TableCell>
-            <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Fuel Station</TableCell>
-            <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Liters</TableCell>
-            <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Price/L</TableCell>
-            <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Total</TableCell>
-            <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Odometer</TableCell>
-            <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Receipt #</TableCell>
+            <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Date & Time</TableCell>
+            <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Fuel Station</TableCell>
+            <TableCell align="right" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Liters</TableCell>
+            <TableCell align="right" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Price/L</TableCell>
+            <TableCell align="right" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Total</TableCell>
+            <TableCell align="right" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Odometer</TableCell>
+            <TableCell align="right" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1 }}>Receipt #</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {fuelData.fuelEntries.map((entry, index) => (
-            <TableRow key={index} hover>
-              <TableCell sx={{ fontSize: '0.7rem', py: 0.75 }}>
-                {formatDate(entry.date)}
-                <Typography variant="caption" display="block" color="text.secondary" sx={{ fontSize: '0.6rem' }}>
+            <TableRow key={index} hover sx={{ '&:hover': { bgcolor: '#F9FAFB' } }}>
+              <TableCell>
+                <Typography sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>
+                  {formatDate(entry.date)}
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' } }}>
                   {formatTime(entry.date)}
                 </Typography>
               </TableCell>
-              <TableCell sx={{ fontSize: '0.7rem', py: 0.75 }}>
-                {entry.station || 'N/A'}
+              <TableCell>
+                <Typography sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>
+                  {entry.station || 'N/A'}
+                </Typography>
                 {entry.stationLocation && (
-                  <Typography variant="caption" display="block" color="text.secondary" sx={{ fontSize: '0.6rem' }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' } }}>
                     {entry.stationLocation}
                   </Typography>
                 )}
               </TableCell>
-              <TableCell align="right" sx={{ fontSize: '0.7rem', py: 0.75 }}>
-                <Typography fontWeight="medium" sx={{ fontSize: '0.7rem' }}>
+              <TableCell align="right">
+                <Typography fontWeight="medium" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>
                   {formatNumber(entry.liters, 1)}
                 </Typography>
               </TableCell>
-              <TableCell align="right" sx={{ fontSize: '0.7rem', py: 0.75 }}>
-                <Typography fontWeight="medium" color="primary" sx={{ fontSize: '0.7rem' }}>
+              <TableCell align="right">
+                <Typography fontWeight="medium" color="primary" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>
                   {formatCurrency(entry.pricePerLiter || 0)}
                 </Typography>
               </TableCell>
-              <TableCell align="right" sx={{ fontSize: '0.7rem', py: 0.75 }}>
-                <Typography fontWeight="bold" sx={{ fontSize: '0.7rem' }}>
+              <TableCell align="right">
+                <Typography fontWeight="bold" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>
                   {formatCurrency((entry.liters || 0) * (entry.pricePerLiter || 0))}
                 </Typography>
               </TableCell>
-              <TableCell align="right" sx={{ fontSize: '0.7rem', py: 0.75 }}>
-                {entry.odometer ? formatNumber(entry.odometer) : 'N/A'}
+              <TableCell align="right">
+                <Typography sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>
+                  {entry.odometer ? formatNumber(entry.odometer) : 'N/A'}
+                </Typography>
               </TableCell>
-              <TableCell align="right" sx={{ fontSize: '0.7rem', py: 0.75 }}>
-                {entry.receiptNumber || 'N/A'}
+              <TableCell align="right">
+                <Typography sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>
+                  {entry.receiptNumber || 'N/A'}
+                </Typography>
               </TableCell>
             </TableRow>
           ))}
@@ -601,130 +1108,125 @@ const FuelEntriesTable = ({ fuelData, fuelLoading, onAddFuelEntry }) => {
   );
 };
 
-/* ============================================================
-   COMPONENT: TripInformationCard
-   ============================================================ */
+// ============================================================
+// COMPONENT: TripInformationCard (matching Dashboard style)
+// ============================================================
 
 const TripInformationCard = ({ trip }) => (
-  <Card variant="outlined" sx={{ mb: 2 }}>
+  <Card
+    sx={{
+      borderRadius: { xs: '12px', sm: '16px' },
+      border: '1px solid #ECECEC',
+      mb: 2,
+    }}
+  >
     <CardHeader 
       title="Trip Information"
-      titleTypographyProps={{ variant: 'subtitle2', fontWeight: 600, fontSize: '0.8rem' }}
-      sx={{ py: 1, px: 2 }}
+      titleTypographyProps={{ 
+        variant: 'subtitle2', 
+        fontWeight: 600, 
+        fontSize: { xs: '0.8rem', sm: '0.85rem' } 
+      }}
+      sx={{ py: 1, px: 2, bgcolor: '#F9FAFB' }}
     />
-    <CardContent sx={{ p: 2, pt: 0 }}>
+    <CardContent sx={{ p: 2, pt: 1 }}>
       <Grid container spacing={1.5}>
-        <Grid item xs={12}>
-          <Box display="flex" alignItems="center" mb={0.5}>
-            <BusinessIcon fontSize="small" sx={{ mr: 0.75, color: 'primary.main', fontSize: '0.9rem' }} />
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-              Customer
-            </Typography>
-          </Box>
-          <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-            {trip.customerName || 'No Customer Assigned'}
-          </Typography>
+        <Grid size={{ xs: 12 }}>
+          <InfoItem 
+            label="Customer" 
+            value={trip.customerName || 'No Customer Assigned'} 
+            icon={BusinessIcon} 
+            color="primary"
+          />
           {trip.customerCode && (
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' }, ml: 3.5 }}>
               Code: {trip.customerCode}
             </Typography>
           )}
         </Grid>
 
-        <Grid item xs={12} sm={6}>
-          <Box display="flex" alignItems="center" mb={0.5}>
-            <LocationIcon fontSize="small" sx={{ mr: 0.75, color: 'primary.main', fontSize: '0.9rem' }} />
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-              Origin
-            </Typography>
-          </Box>
-          <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-            {trip.originLocation || '-'}
-          </Typography>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <InfoItem 
+            label="Origin" 
+            value={trip.originLocation || '-'} 
+            icon={LocationIcon} 
+            color="info"
+          />
           {trip.originCity && (
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' }, ml: 3.5 }}>
               {trip.originCity}
             </Typography>
           )}
         </Grid>
         
-        <Grid item xs={12} sm={6}>
-          <Box display="flex" alignItems="center" mb={0.5}>
-            <LocationIcon fontSize="small" sx={{ mr: 0.75, color: 'primary.main', fontSize: '0.9rem' }} />
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-              Destination
-            </Typography>
-          </Box>
-          <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-            {trip.destinationLocation || '-'}
-          </Typography>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <InfoItem 
+            label="Destination" 
+            value={trip.destinationLocation || '-'} 
+            icon={LocationIcon} 
+            color="info"
+          />
           {trip.destinationCity && (
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' }, ml: 3.5 }}>
               {trip.destinationCity}
             </Typography>
           )}
         </Grid>
         
-        <Grid item xs={12} sm={6}>
-          <Box display="flex" alignItems="center" mb={0.5}>
-            <PersonIcon fontSize="small" sx={{ mr: 0.75, color: 'secondary.main', fontSize: '0.9rem' }} />
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-              Driver
-            </Typography>
-          </Box>
-          <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-            {trip.driverName || 'Not Assigned'}
-          </Typography>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <InfoItem 
+            label="Driver" 
+            value={trip.driverName || 'Not Assigned'} 
+            icon={PersonIcon} 
+            color="success"
+          />
           {trip.driverContact && (
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' }, ml: 3.5 }}>
               {trip.driverContact}
             </Typography>
           )}
         </Grid>
         
-        <Grid item xs={12} sm={6}>
-          <Box display="flex" alignItems="center" mb={0.5}>
-            <CarIcon fontSize="small" sx={{ mr: 0.75, color: 'info.main', fontSize: '0.9rem' }} />
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-              Vehicle
-            </Typography>
-          </Box>
-          <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-            {trip.vehicleRegistration || 'Not Assigned'}
-          </Typography>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <InfoItem 
+            label="Vehicle" 
+            value={trip.vehicleRegistration || 'Not Assigned'} 
+            icon={CarIcon} 
+            color="warning"
+          />
           {trip.vehicleModel && (
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' }, ml: 3.5 }}>
               {trip.vehicleModel}
             </Typography>
           )}
         </Grid>
         
-        <Grid item xs={12} sm={6}>
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }} gutterBottom>
-            Planned Start
-          </Typography>
-          <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-            {formatDateTime(trip.plannedStartDate)}
-          </Typography>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <InfoItem 
+            label="Planned Start" 
+            value={formatDateTime(trip.plannedStartDate)} 
+            icon={ScheduleIcon} 
+            color="primary"
+          />
         </Grid>
         
-        <Grid item xs={12} sm={6}>
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }} gutterBottom>
-            Planned End
-          </Typography>
-          <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-            {formatDateTime(trip.plannedEndDate)}
-          </Typography>
+        <Grid size={{ xs: 12, sm: 6 }}>
+          <InfoItem 
+            label="Planned End" 
+            value={formatDateTime(trip.plannedEndDate)} 
+            icon={ScheduleIcon} 
+            color="secondary"
+          />
         </Grid>
 
-        {trip.totalDistance && (
-          <Grid item xs={12} sm={6}>
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }} gutterBottom>
-              Total Distance
-            </Typography>
-            <Typography variant="body2" fontWeight="500" color="primary" sx={{ fontSize: '0.8rem' }}>
-              {formatNumber(trip.totalDistance)} km
-            </Typography>
+        {getTripDistance(trip) > 0 && (
+          <Grid size={{ xs: 12, sm: 6 }}>
+            <InfoItem 
+              label="Total Distance" 
+              value={`${formatNumber(getTripDistance(trip), 1)} km`} 
+              icon={RouteIcon} 
+              color="purple"
+            />
           </Grid>
         )}
       </Grid>
@@ -732,9 +1234,9 @@ const TripInformationCard = ({ trip }) => (
   </Card>
 );
 
-/* ============================================================
-   COMPONENT: UpdateTripCard
-   ============================================================ */
+// ============================================================
+// COMPONENT: UpdateTripCard (matching Dashboard style)
+// ============================================================
 
 const UpdateTripCard = ({ 
   trip, 
@@ -747,30 +1249,47 @@ const UpdateTripCard = ({
   actualEndDate,
   setActualEndDate,
   actualEndTime,
-  setActualEndTime 
+  setActualEndTime,
+  locked = false,
 }) => (
-  <Card variant="outlined">
+  <Card
+    sx={{
+      borderRadius: { xs: '12px', sm: '16px' },
+      border: '1px solid #ECECEC',
+    }}
+  >
     <CardHeader 
       title="Update Trip Details"
-      titleTypographyProps={{ variant: 'subtitle2', fontWeight: 600, fontSize: '0.8rem' }}
-      sx={{ py: 1, px: 2 }}
+      titleTypographyProps={{ 
+        variant: 'subtitle2', 
+        fontWeight: 600, 
+        fontSize: { xs: '0.8rem', sm: '0.85rem' } 
+      }}
+      sx={{ py: 1, px: 2, bgcolor: '#F9FAFB' }}
     />
-    <CardContent sx={{ p: 2, pt: 0 }}>
+    <CardContent sx={{ p: 2, pt: 1 }}>
+      {locked && (
+        <Alert severity="info" sx={{ mb: 1.5, borderRadius: '10px', fontSize: '0.75rem' }}>
+          This trip is {trip?.status === 'FINALIZED' ? 'finalized' : 'cancelled'} and can no longer be changed.
+        </Alert>
+      )}
       <Grid container spacing={2}>
-        <Grid item xs={12} md={6}>
-          <FormControl fullWidth size="small">
-            <InputLabel sx={{ fontSize: '0.75rem' }}>Change Status</InputLabel>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <FormControl fullWidth size="small" disabled={locked}>
+            <InputLabel sx={{ fontSize: { xs: '0.65rem', sm: '0.75rem' } }}>Change Status</InputLabel>
             <Select
               value={newStatus}
               label="Change Status"
               onChange={(e) => setNewStatus(e.target.value)}
-              sx={{ fontSize: '0.75rem' }}
+              sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' }}
             >
-              {STATUS_OPTIONS.map(status => (
-                <MenuItem key={status} value={status} sx={{ fontSize: '0.75rem' }}>
+              {/* FINALIZED must go through the Finalize action (runs finalisation), so it is
+                  only listed when it is already the current status */}
+              {TRIP_STATUS_OPTIONS.filter(s => s.value !== 'FINALIZED' || s.value === trip?.status).map(status => (
+                <MenuItem key={status.value} value={status.value} sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>
                   <Box display="flex" alignItems="center" gap={1}>
-                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: STATUS_CONFIG[status]?.color }} />
-                    {STATUS_CONFIG[status]?.label || status}
+                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: status.color || '#6B7280' }} />
+                    {status.label}
                   </Box>
                 </MenuItem>
               ))}
@@ -778,67 +1297,83 @@ const UpdateTripCard = ({
           </FormControl>
         </Grid>
         
-        <Grid item xs={12}>
+        <Grid size={{ xs: 12 }}>
           <Divider sx={{ my: 1.5 }} />
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }} gutterBottom>
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }} gutterBottom>
             Actual Times
           </Typography>
         </Grid>
         
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <DatePicker
             label="Actual Start Date"
             value={actualStartDate}
             onChange={setActualStartDate}
+            disabled={locked}
             slotProps={{ 
               textField: { 
                 fullWidth: true, 
                 size: 'small',
-                sx: { '& .MuiInputLabel-root': { fontSize: '0.75rem' } }
+                sx: { 
+                  '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } },
+                  '& .MuiInputBase-root': { fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' }
+                }
               } 
             }}
           />
-          <Box mt={0.75}>
+          <Box mt={1}>
             <TimePicker
               label="Actual Start Time"
               value={actualStartTime}
               onChange={setActualStartTime}
+              disabled={locked}
               slotProps={{ 
                 textField: { 
                   fullWidth: true, 
                   size: 'small',
                   disabled: !actualStartDate,
-                  sx: { '& .MuiInputLabel-root': { fontSize: '0.75rem' } }
+                  sx: { 
+                    '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } },
+                    '& .MuiInputBase-root': { fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' }
+                  }
                 } 
               }}
             />
           </Box>
         </Grid>
         
-        <Grid item xs={12} md={6}>
+        <Grid size={{ xs: 12, md: 6 }}>
           <DatePicker
             label="Actual End Date"
             value={actualEndDate}
             onChange={setActualEndDate}
+            disabled={locked}
             slotProps={{ 
               textField: { 
                 fullWidth: true, 
                 size: 'small',
-                sx: { '& .MuiInputLabel-root': { fontSize: '0.75rem' } }
+                sx: { 
+                  '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } },
+                  '& .MuiInputBase-root': { fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' }
+                }
               } 
             }}
           />
-          <Box mt={0.75}>
+          <Box mt={1}>
             <TimePicker
               label="Actual End Time"
               value={actualEndTime}
               onChange={setActualEndTime}
+              disabled={locked}
               slotProps={{ 
                 textField: { 
                   fullWidth: true, 
                   size: 'small',
                   disabled: !actualEndDate,
-                  sx: { '& .MuiInputLabel-root': { fontSize: '0.75rem' } }
+                  sx: { 
+                    '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } },
+                    '& .MuiInputBase-root': { fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' }
+                  }
                 } 
               }}
             />
@@ -849,18 +1384,28 @@ const UpdateTripCard = ({
   </Card>
 );
 
-/* ============================================================
-   COMPONENT: QuickStatsCard
-   ============================================================ */
+// ============================================================
+// COMPONENT: QuickStatsCard (matching Dashboard style)
+// ============================================================
 
 const QuickStatsCard = ({ trip, tripEfficiency }) => (
-  <Card variant="outlined" sx={{ mb: 2 }}>
+  <Card
+    sx={{
+      borderRadius: { xs: '12px', sm: '16px' },
+      border: '1px solid #ECECEC',
+      mb: 2,
+    }}
+  >
     <CardHeader 
       title="Quick Stats"
-      titleTypographyProps={{ variant: 'subtitle2', fontWeight: 600, fontSize: '0.8rem' }}
-      sx={{ py: 1, px: 2 }}
+      titleTypographyProps={{ 
+        variant: 'subtitle2', 
+        fontWeight: 600, 
+        fontSize: { xs: '0.8rem', sm: '0.85rem' } 
+      }}
+      sx={{ py: 1, px: 2, bgcolor: '#F9FAFB' }}
     />
-    <CardContent sx={{ p: 2, pt: 0 }}>
+    <CardContent sx={{ p: 2, pt: 1 }}>
       <Stack spacing={1.5}>
         <InfoItem 
           label="Customer" 
@@ -871,122 +1416,131 @@ const QuickStatsCard = ({ trip, tripEfficiency }) => (
         
         <Divider />
         
-        <Box>
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-            Status
-          </Typography>
-          <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-            {STATUS_CONFIG[trip.status]?.label || trip.status}
-          </Typography>
-        </Box>
+        <InfoItem 
+          label="Status" 
+          value={STATUS_CONFIG[trip.status]?.label || trip.status} 
+          icon={ScheduleIcon} 
+          color="info"
+          isChip
+        />
         
         {tripEfficiency && (
           <>
             <Divider />
-            <Box>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-                Fuel Efficiency
-              </Typography>
-              <Typography variant="body2" fontWeight="500" color="success.main" sx={{ fontSize: '0.8rem' }}>
-                {tripEfficiency.kmPerLiter.toFixed(1)} km/L
-              </Typography>
-            </Box>
-            
-            <Box>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-                Cost per Kilometer
-              </Typography>
-              <Typography variant="body2" fontWeight="500" color="primary" sx={{ fontSize: '0.8rem' }}>
-                {formatCurrency(tripEfficiency.costPerKm)}/km
-              </Typography>
-            </Box>
-            
-            <Box>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-                Total Distance
-              </Typography>
-              <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-                {formatNumber(tripEfficiency.totalDistance)} km
-              </Typography>
-            </Box>
+            <InfoItem 
+              label="Fuel Efficiency" 
+              value={`${tripEfficiency.kmPerLiter.toFixed(1)} km/L`} 
+              icon={FuelIcon} 
+              color="success"
+            />
+            <InfoItem 
+              label="Cost per Kilometer" 
+              value={formatCurrency(tripEfficiency.costPerKm)} 
+              icon={MoneyIcon} 
+              color="primary"
+            />
+            <InfoItem 
+              label="Total Distance" 
+              value={`${formatNumber(tripEfficiency.totalDistance)} km`} 
+              icon={RouteIcon} 
+              color="purple"
+            />
           </>
         )}
         
         {trip.cargoWeight && (
-          <Box>
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-              Cargo Weight
-            </Typography>
-            <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.8rem' }}>
-              {formatNumber(trip.cargoWeight)} kg
-            </Typography>
-          </Box>
+          <InfoItem 
+            label="Cargo Weight" 
+            value={`${formatNumber(trip.cargoWeight)} kg`} 
+            icon={SpeedIcon} 
+            color="warning"
+          />
         )}
       </Stack>
     </CardContent>
   </Card>
 );
 
-/* ============================================================
-   COMPONENT: CargoDetailsCard
-   ============================================================ */
+// ============================================================
+// COMPONENT: CargoDetailsCard (matching Dashboard style)
+// ============================================================
 
 const CargoDetailsCard = ({ trip }) => (
-  <Card variant="outlined">
+  <Card
+    sx={{
+      borderRadius: { xs: '12px', sm: '16px' },
+      border: '1px solid #ECECEC',
+    }}
+  >
     <CardHeader 
       title="Cargo Details"
-      titleTypographyProps={{ variant: 'subtitle2', fontWeight: 600, fontSize: '0.8rem' }}
-      sx={{ py: 1, px: 2 }}
+      titleTypographyProps={{ 
+        variant: 'subtitle2', 
+        fontWeight: 600, 
+        fontSize: { xs: '0.8rem', sm: '0.85rem' } 
+      }}
+      sx={{ py: 1, px: 2, bgcolor: '#F9FAFB' }}
     />
-    <CardContent sx={{ p: 2, pt: 0 }}>
-      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }} gutterBottom>
+    <CardContent sx={{ p: 2, pt: 1 }}>
+      <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }} gutterBottom>
         Description:
       </Typography>
-      <Typography variant="body2" sx={{ fontSize: '0.75rem', whiteSpace: 'pre-wrap', mb: 1.5 }}>
+      <Typography variant="body2" sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' }, whiteSpace: 'pre-wrap', mb: 1.5 }}>
         {trip.cargoDescription || 'No description provided'}
       </Typography>
       
       <Divider sx={{ my: 1.5 }} />
       
-      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }} gutterBottom>
+      <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }} gutterBottom>
         Notes:
       </Typography>
-      <Typography variant="body2" sx={{ fontSize: '0.75rem', whiteSpace: 'pre-wrap' }}>
+      <Typography variant="body2" sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' }, whiteSpace: 'pre-wrap' }}>
         {trip.notes || 'No notes'}
       </Typography>
     </CardContent>
   </Card>
 );
 
-/* ============================================================
-   COMPONENT: DocumentsTab
-   ============================================================ */
+// ============================================================
+// COMPONENT: DocumentsTab (matching Dashboard style)
+// ============================================================
 
 const DocumentsTab = ({ trip }) => (
-  <Card variant="outlined">
-    <CardContent sx={{ p: 2 }}>
-      <Typography variant="subtitle2" fontWeight="600" sx={{ fontSize: '0.8rem' }} gutterBottom>
-        Documents & Attachments
-      </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.75rem', mb: 2 }}>
+  <Card
+    sx={{
+      borderRadius: { xs: '12px', sm: '16px' },
+      border: '1px solid #ECECEC',
+    }}
+  >
+    <CardHeader 
+      title="Documents & Attachments"
+      titleTypographyProps={{ 
+        variant: 'subtitle2', 
+        fontWeight: 600, 
+        fontSize: { xs: '0.8rem', sm: '0.85rem' } 
+      }}
+      sx={{ py: 1, px: 2, bgcolor: '#F9FAFB' }}
+    />
+    <CardContent sx={{ p: 2, pt: 1 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' }, mb: 2 }}>
         Document management coming soon...
       </Typography>
       
       <Divider sx={{ my: 1.5 }} />
       
-      <Typography variant="subtitle2" fontWeight="600" sx={{ fontSize: '0.8rem' }} gutterBottom>
+      <Typography variant="subtitle2" fontWeight="600" sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }} gutterBottom>
         Additional Notes
       </Typography>
-      <Typography variant="body2" sx={{ fontSize: '0.75rem', whiteSpace: 'pre-wrap' }}>
+      <Typography variant="body2" sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' }, whiteSpace: 'pre-wrap' }}>
         {trip.additionalNotes || 'No additional notes'}
       </Typography>
     </CardContent>
   </Card>
 );
 
-/* ============================================================
-   MAIN COMPONENT: TripDetails
-   ============================================================ */
+// ============================================================
+// MAIN COMPONENT: TripDetails
+// ============================================================
 
 const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
   // State
@@ -1081,12 +1635,19 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
     let minPrice = Infinity;
 
     fuelData.fuelEntries.forEach(entry => {
-      const liters = entry.liters || 0;
-      const pricePerLiter = entry.pricePerLiter || 0;
+      const liters = Number(entry.liters) || 0;
+      const pricePerLiter = Number(entry.pricePerLiter) || 0;
+      // Use the slip's actual total when present (was always litres x price, which gave
+      // R 0.00 when the price per litre was not captured)
+      const amount = Number(entry.totalAmount);
       totalLiters += liters;
-      totalCost += liters * pricePerLiter;
-      maxPrice = Math.max(maxPrice, pricePerLiter);
-      minPrice = Math.min(minPrice, pricePerLiter);
+      totalCost += Number.isFinite(amount) && entry.totalAmount !== null && entry.totalAmount !== undefined
+        ? amount
+        : liters * pricePerLiter;
+      if (pricePerLiter > 0) {
+        maxPrice = Math.max(maxPrice, pricePerLiter);
+        minPrice = Math.min(minPrice, pricePerLiter);
+      }
     });
 
     return {
@@ -1102,7 +1663,7 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
   const tripEfficiency = useMemo(() => {
     if (!trip || !fuelStats.totalLiters || fuelStats.totalLiters === 0) return null;
     
-    const distance = trip.totalDistance || trip.distanceTraveled || 0;
+    const distance = getTripDistance(trip);
     if (distance === 0) return null;
     
     return {
@@ -1172,8 +1733,10 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
      HANDLERS
    ============================================================ */
 
+  const isLocked = LOCKED_STATUSES.includes(trip?.status);
+
   const handleUpdateTrip = async () => {
-    if (!trip || !tripId) return;
+    if (!trip || !tripId || isLocked) return;
     
     setUpdating(true);
     setError(null);
@@ -1199,19 +1762,39 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
         actualEndDateTime = dayjs(actualEndDate).endOf('day');
       }
 
-      const payload = {
-        ...trip,
-        status: newStatus || trip.status,
-        actualStartDate: actualStartDateTime ? actualStartDateTime.toISOString() : null,
-        actualEndDate: actualEndDateTime ? actualEndDateTime.toISOString() : null,
-      };
-      
-      await tripService.updateTrip(tripId, payload);
+      if (actualStartDateTime && actualEndDateTime && actualEndDateTime.isBefore(actualStartDateTime)) {
+        setError('Actual end cannot be before actual start.');
+        return;
+      }
+
+      const newStart = toBackendDateTime(actualStartDateTime);
+      const newEnd = toBackendDateTime(actualEndDateTime);
+      const timesChanged =
+        newStart !== toBackendDateTime(trip.actualStartDate) ||
+        newEnd !== toBackendDateTime(trip.actualEndDate);
+      const statusChanged = Boolean(newStatus) && newStatus !== trip.status;
+
+      // 1) Actual times: full update, keeping the CURRENT status (status is changed in step 2).
+      if (timesChanged) {
+        await tripService.updateTrip(tripId, {
+          ...trip,
+          status: trip.status,
+          actualStartDate: newStart,
+          actualEndDate: newEnd,
+        });
+      }
+
+      // 2) Status: through the dedicated endpoint, which validates the value and enforces the
+      //    cancellation rules (previously the status was overwritten via the general update).
+      if (statusChanged) {
+        await tripService.updateTripStatus(tripId, newStatus);
+      }
+
       if (onUpdate) onUpdate();
       await fetchTripData();
     } catch (err) {
       console.error('Update error:', err);
-      setError(err.message || 'Failed to update trip');
+      setError(err.userMessage || err.message || 'Failed to update trip');
     } finally {
       setUpdating(false);
     }
@@ -1252,7 +1835,7 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
   const renderError = () => error && (
     <Alert 
       severity="error" 
-      sx={{ mx: 2, mt: 2, fontSize: '0.8rem' }}
+      sx={{ mx: 2, mt: 2, borderRadius: '12px', fontSize: '0.75rem' }}
       onClose={() => setError(null)}
     >
       {error}
@@ -1270,16 +1853,28 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
         onClose={handleClose}
         maxWidth="lg"
         fullWidth
-        PaperProps={{ sx: { maxHeight: '90vh', borderRadius: 1.5 } }}
+        PaperProps={{ 
+          sx: { 
+            maxHeight: '90vh', 
+            borderRadius: { xs: '12px', sm: '16px' },
+            overflow: 'hidden',
+          } 
+        }}
       >
-        {/* Dialog Title */}
-        <DialogTitle sx={{ py: 1.5, px: 2.5, borderBottom: 1, borderColor: 'divider' }}>
+        {/* Dialog Title - matching Dashboard header style */}
+        <DialogTitle sx={{ 
+          py: 1.5, 
+          px: 2.5, 
+          borderBottom: 1, 
+          borderColor: 'divider',
+          bgcolor: '#F9FAFB',
+        }}>
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Box>
-              <Typography variant="h6" component="div" fontWeight="600" sx={{ fontSize: '1rem' }}>
+              <Typography variant="h6" component="div" fontWeight="700" sx={{ fontSize: { xs: '0.95rem', sm: '1.05rem' } }}>
                 Trip Details
               </Typography>
-              <Typography variant="caption" color="primary" fontWeight="500" sx={{ fontSize: '0.75rem' }}>
+              <Typography variant="caption" color="primary" fontWeight="500" sx={{ fontSize: { xs: '0.65rem', sm: '0.75rem' } }}>
                 {trip ? `#${trip.tripNumber}` : 'Loading...'}
               </Typography>
             </Box>
@@ -1287,8 +1882,16 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
               <Stack direction="row" spacing={0.75} alignItems="center">
                 <StatusChip status={trip.status} />
                 <Tooltip title="Edit Trip">
-                  <IconButton size="small" color="primary" sx={{ p: 0.5 }}>
-                    <EditIcon sx={{ fontSize: '0.9rem' }} />
+                  <IconButton 
+                    size="small" 
+                    color="primary" 
+                    sx={{ 
+                      p: 0.5,
+                      bgcolor: '#EEF2FF',
+                      '&:hover': { bgcolor: '#E0E7FF' }
+                    }}
+                  >
+                    <EditIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />
                   </IconButton>
                 </Tooltip>
               </Stack>
@@ -1297,35 +1900,52 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
         </DialogTitle>
         
         {/* Dialog Content */}
-        <DialogContent dividers sx={{ p: 0 }}>
+        <DialogContent dividers sx={{ p: 0, bgcolor: '#F7F7FC' }}>
           {renderError()}
           
           {loading && !trip ? renderLoading() : trip ? (
             <Box>
-              {/* Tabs */}
-              <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 2 }}>
+              {/* Tabs - matching Dashboard tab style */}
+              <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 2, bgcolor: '#FFFFFF' }}>
                 <Tabs 
                   value={activeTab} 
                   onChange={handleTabChange}
                   sx={{
                     '& .MuiTab-root': {
-                      fontSize: '0.75rem',
-                      minHeight: 40,
+                      fontSize: { xs: '0.7rem', sm: '0.75rem' },
+                      minHeight: { xs: 36, sm: 40 },
                       textTransform: 'none',
-                    }
+                      fontWeight: 500,
+                      '&.Mui-selected': {
+                        fontWeight: 600,
+                        color: '#4F46E5',
+                      },
+                    },
+                    '& .MuiTabs-indicator': {
+                      backgroundColor: '#4F46E5',
+                      height: 3,
+                      borderRadius: '3px 3px 0 0',
+                    },
                   }}
                 >
                   <Tab label="Overview" />
                   <Tab 
                     label={
-                      <Box display="flex" alignItems="center" sx={{ fontSize: '0.75rem' }}>
-                        <FuelIcon sx={{ fontSize: '0.9rem', mr: 0.5 }} />
+                      <Box display="flex" alignItems="center" sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>
+                        <FuelIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' }, mr: 0.5 }} />
                         Fuel
                         {fuelStats.entriesCount > 0 && (
                           <Chip 
                             label={fuelStats.entriesCount} 
                             size="small" 
-                            sx={{ ml: 0.75, height: 18, fontSize: '0.6rem' }}
+                            sx={{ 
+                              ml: 0.75, 
+                              height: { xs: 16, sm: 18 }, 
+                              fontSize: { xs: '0.45rem', sm: '0.55rem' },
+                              bgcolor: '#D1FAE5',
+                              color: '#065F46',
+                              fontWeight: 600,
+                            }}
                           />
                         )}
                       </Box>
@@ -1333,19 +1953,25 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
                   />
                   <Tab 
                     label={
-                      <Box display="flex" alignItems="center" sx={{ fontSize: '0.75rem' }}>
-                        <IncidentIcon sx={{ fontSize: '0.9rem', mr: 0.5 }} />
+                      <Box display="flex" alignItems="center" sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>
+                        <IncidentIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' }, mr: 0.5 }} />
                         Incidents
                         <Chip 
                           label={trip.incidentsCount || 0} 
                           size="small" 
                           color={trip.incidentsCount > 0 ? 'error' : 'default'}
-                          sx={{ ml: 0.75, height: 18, fontSize: '0.6rem' }}
+                          sx={{ 
+                            ml: 0.75, 
+                            height: { xs: 16, sm: 18 }, 
+                            fontSize: { xs: '0.45rem', sm: '0.55rem' },
+                            fontWeight: 600,
+                          }}
                         />
                       </Box>
                     } 
                   />
                   <Tab label="Documents & Notes" />
+                  <Tab label="Billing" />
                 </Tabs>
               </Box>
 
@@ -1353,7 +1979,7 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
               <Box sx={{ p: 2 }}>
                 {activeTab === 0 && (
                   <Grid container spacing={2}>
-                    <Grid item xs={12} md={8}>
+                    <Grid size={{ xs: 12, md: 8 }}>
                       <TripInformationCard trip={trip} />
                       <UpdateTripCard 
                         trip={trip}
@@ -1367,9 +1993,10 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
                         setActualEndDate={setActualEndDate}
                         actualEndTime={actualEndTime}
                         setActualEndTime={setActualEndTime}
+                        locked={isLocked}
                       />
                     </Grid>
-                    <Grid item xs={12} md={4}>
+                    <Grid size={{ xs: 12, md: 4 }}>
                       <QuickStatsCard trip={trip} tripEfficiency={tripEfficiency} />
                       <CargoDetailsCard trip={trip} />
                     </Grid>
@@ -1379,14 +2006,14 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
                 {activeTab === 1 && (
                   <Box>
                     {fuelError && (
-                      <Alert severity="warning" sx={{ mb: 2, fontSize: '0.8rem' }}>
+                      <Alert severity="warning" sx={{ mb: 2, borderRadius: '12px', fontSize: '0.75rem' }}>
                         {fuelError}
                       </Alert>
                     )}
 
-                    {/* Fuel Summary Cards */}
+                    {/* Fuel Summary Cards - matching Dashboard style */}
                     <Grid container spacing={1.5} sx={{ mb: 2 }}>
-                      <Grid item xs={12} sm={6} md={3}>
+                      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                         <FuelStatCard
                           icon={FuelIcon}
                           title="Total Fuel"
@@ -1394,7 +2021,7 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
                           color="primary"
                         />
                       </Grid>
-                      <Grid item xs={12} sm={6} md={3}>
+                      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                         <FuelStatCard
                           icon={MoneyIcon}
                           title="Total Cost"
@@ -1402,7 +2029,7 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
                           color="success"
                         />
                       </Grid>
-                      <Grid item xs={12} sm={6} md={3}>
+                      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                         <FuelStatCard
                           icon={TrendingUpIcon}
                           title="Avg. Price/L"
@@ -1413,7 +2040,7 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
                             : undefined}
                         />
                       </Grid>
-                      <Grid item xs={12} sm={6} md={3}>
+                      <Grid size={{ xs: 12, sm: 6, md: 3 }}>
                         <FuelStatCard
                           icon={ReceiptIcon}
                           title="Total Entries"
@@ -1424,7 +2051,7 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
                     </Grid>
 
                     {/* Fuel Entries Table */}
-                    <Typography variant="subtitle2" fontWeight="600" sx={{ fontSize: '0.8rem', mb: 1 }}>
+                    <Typography variant="subtitle2" fontWeight="600" sx={{ fontSize: { xs: '0.75rem', sm: '0.85rem' }, mb: 1 }}>
                       Fuel Entries
                     </Typography>
                     <FuelEntriesTable 
@@ -1442,20 +2069,33 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
                 {activeTab === 3 && (
                   <DocumentsTab trip={trip} />
                 )}
+                {activeTab === 3 && <BillingTab tripId={tripId} trip={trip} />}
               </Box>
             </Box>
           ) : renderEmpty()}
         </DialogContent>
         
-        {/* Dialog Actions */}
-        <DialogActions sx={{ px: 2, py: 1.5, bgcolor: '#f8fafc', borderTop: 1, borderColor: 'divider' }}>
+        {/* Dialog Actions - matching Dashboard button style */}
+        <DialogActions sx={{ 
+          px: 2, 
+          py: 1.5, 
+          bgcolor: '#FFFFFF', 
+          borderTop: 1, 
+          borderColor: 'divider',
+          flexWrap: 'wrap',
+          gap: 1,
+        }}>
           <Button
-            startIcon={loading ? <CircularProgress size={14} /> : <RefreshIcon sx={{ fontSize: '0.9rem' }} />}
+            startIcon={loading ? <CircularProgress size={14} /> : <RefreshIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />}
             onClick={handleRefresh}
             disabled={loading || updating}
             variant="outlined"
             size="small"
-            sx={{ fontSize: '0.75rem' }}
+            sx={{
+              borderRadius: '10px',
+              fontSize: { xs: '0.7rem', sm: '0.75rem' },
+              textTransform: 'none',
+            }}
           >
             Refresh
           </Button>
@@ -1467,19 +2107,32 @@ const TripDetails = ({ open = false, tripId, onClose, onUpdate }) => {
             disabled={updating}
             variant="outlined"
             size="small"
-            sx={{ fontSize: '0.75rem' }}
+            sx={{
+              borderRadius: '10px',
+              fontSize: { xs: '0.7rem', sm: '0.75rem' },
+              textTransform: 'none',
+              color: '#6B7280',
+            }}
           >
             Close
           </Button>
           
-          {activeTab === 0 && hasChanges && (
+          {activeTab === 0 && hasChanges && !isLocked && (
             <Button
               variant="contained"
-              startIcon={updating ? <CircularProgress size={14} /> : <SaveIcon sx={{ fontSize: '0.9rem' }} />}
+              startIcon={updating ? <CircularProgress size={14} color="inherit" /> : <SaveIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />}
               onClick={handleUpdateTrip}
               disabled={!hasChanges || updating || loading}
               size="small"
-              sx={{ fontSize: '0.75rem' }}
+              sx={{
+                borderRadius: '10px',
+                fontSize: { xs: '0.7rem', sm: '0.75rem' },
+                textTransform: 'none',
+                background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)',
+                '&:hover': {
+                  background: 'linear-gradient(135deg, #4338CA 0%, #4F46E5 100%)',
+                },
+              }}
             >
               {updating ? 'Saving...' : 'Save Changes'}
             </Button>

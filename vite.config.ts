@@ -31,7 +31,6 @@ export default defineConfig({
         target: 'https://trailers-backend.onrender.com',
         changeOrigin: true,
         secure: false,
-        rewrite: (path) => path.replace(/^\/api/, '')
       }
     }
   },

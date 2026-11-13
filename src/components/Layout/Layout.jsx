@@ -69,6 +69,9 @@ import {
   PersonAdd as PersonAddIcon,
   LocalShipping as LocalShippingIcon,
   Merge as MergeIcon,
+  Receipt as ReceiptIcon,
+  Tune as TuneIcon,
+
 } from '@mui/icons-material';
 import { useAuth } from '../../contexts/AuthContext';
 import { inventoryMovementService } from '../../services/inventoryMovementService';
@@ -217,7 +220,9 @@ const MainContentWrapper = styled(Box)(({ theme }) => ({
   },
 }));
 
-const UserProfileContainer = styled(Box)(({ theme, collapsed }) => ({
+const UserProfileContainer = styled(Box, {
+  shouldForwardProp: (prop) => prop !== 'collapsed',
+})(({ theme, collapsed }) => ({
   borderTop: '1px solid #ECECEC',
   padding: collapsed ? theme.spacing(1, 0.75) : theme.spacing(1.5, 2),
   position: 'fixed',
@@ -324,6 +329,7 @@ const menuSections = [
     icon: <MoneyIcon sx={{ color: '#6B7280' }} />,
     items: [
       { text: 'Finance Dashboard', icon: <DashboardIcon sx={{ color: '#6B7280' }} />, path: '/finance' },
+      { text: 'Billing', icon: <ReceiptIcon sx={{ color: '#6B7280' }} />, path: '/billing' },
       { text: 'Expenses', icon: <ReceiptLongIcon sx={{ color: '#6B7280' }} />, path: '/finance/expenses' },
       { text: 'Accounts', icon: <AccountBalanceIcon sx={{ color: '#6B7280' }} />, path: '/finance/accounts' },
       { text: 'Invoices', icon: <DescriptionIcon sx={{ color: '#6B7280' }} />, path: '/finance/invoices' },
@@ -332,13 +338,29 @@ const menuSections = [
     ],
   },
   {
-    title: 'Reports & Analytics',
-    icon: <AnalyticsIcon sx={{ color: '#6B7280' }} />,
-    items: [
-      { text: 'Trip Analytics', icon: <AnalyticsIcon sx={{ color: '#6B7280' }} />, path: '/analytics/trips' },
-      { text: 'Trip Reports', icon: <ReportsIcon sx={{ color: '#6B7280' }} />, path: '/reports/trips' },
-    ],
-  },
+  title: 'Reports & Analytics',
+  icon: <AnalyticsIcon sx={{ color: '#6B7280' }} />,
+  items: [
+    {
+      text: 'Trip Analytics',
+      icon: <AnalyticsIcon sx={{ color: '#6B7280' }} />,
+      path: '/analytics/trips',
+    },
+    {
+      text: 'Reports Hub',
+      icon: <ReportsIcon sx={{ color: '#6B7280' }} />,
+      path: '/reports',
+      subItems: [
+        { text: 'All Reports',       path: '/reports',            icon: <ReportsIcon sx={{ color: '#6B7280' }} /> },
+        { text: 'Trip Reports',      path: '/reports?tab=trip',   icon: <RouteIcon sx={{ color: '#6B7280' }} /> },
+        { text: 'Load Reports',      path: '/reports?tab=load',   icon: <LocalShippingIcon sx={{ color: '#6B7280' }} /> },
+        { text: 'Fuel Reports',      path: '/reports?tab=fuel',   icon: <FuelIcon sx={{ color: '#6B7280' }} /> },
+        { text: 'Inventory Reports', path: '/reports?tab=inventory', icon: <InventoryIcon sx={{ color: '#6B7280' }} /> },
+        { text: 'Custom Pivot',        path: '/reports?tab=pivot',    icon: <TuneIcon sx={{ color: '#6B7280' }} /> },
+      ],
+    },
+  ],
+},
   {
     title: 'Administration',
     icon: <AdminPanelSettings sx={{ color: '#6B7280' }} />,
@@ -537,7 +559,7 @@ const MainLayout = () => {
                 fontWeight: 500,
               }}
             >
-              v1.2.1 - 15 AUG 2026
+              v1.3.3 • 21 OCT 2026
             </Typography>
           </BrandText>
         </LogoWrapper>
@@ -1123,26 +1145,28 @@ const MainLayout = () => {
       </Box>
 
       <Box
-        component="main"
-        sx={{
-          flexGrow: 1,
-          p: { xs: 1, sm: 1.5, md: 2 },
-          width: { md: `calc(100% - ${sidebarCollapsed ? collapsedDrawerWidth : drawerWidth}px)` },
-          transition: theme.transitions.create(['width', 'margin'], {
-            easing: theme.transitions.easing.sharp,
-            duration: theme.transitions.duration.enteringScreen,
-          }),
-          backgroundColor: '#F7F7FC',
-          minHeight: '100vh',
-          overflowX: 'hidden',
-        }}
-      >
-        <Toolbar sx={{ minHeight: { xs: 48, sm: 52 } }} />
-
-        <Breadcrumbs />
-
-        <Outlet />
-      </Box>
+  component="main"
+  sx={{
+    flexGrow: 1,
+    p: 0, // ← Remove all padding
+    width: { md: `calc(100% - ${sidebarCollapsed ? collapsedDrawerWidth : drawerWidth}px)` },
+    transition: theme.transitions.create(['width', 'margin'], {
+      easing: theme.transitions.easing.sharp,
+      duration: theme.transitions.duration.enteringScreen,
+    }),
+    backgroundColor: '#F7F7FC',
+    minHeight: '100vh',
+    overflowX: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+  }}
+>
+  <Toolbar sx={{ minHeight: { xs: 48, sm: 52 } }} />
+  <Breadcrumbs />
+  <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+    <Outlet />
+  </Box>
+</Box>
 
       <TripForm
         open={tripModalOpen}

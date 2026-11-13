@@ -1,440 +1,713 @@
 // src/pages/TripReports.jsx
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box,
   Typography,
+  Paper,
+  Grid,
   Card,
   CardContent,
-  Grid,
-  Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Chip,
+  CardActionArea,
   Button,
   IconButton,
   Tooltip,
   TextField,
   InputAdornment,
-  MenuItem,
-  FormControl,
-  InputLabel,
-  Select,
-  CircularProgress,
-  Alert,
-  Tabs,
-  Tab,
-  Stack,
-  Divider,
-  LinearProgress,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
-  useTheme
+  Stack,
+  Chip,
+  CircularProgress,
+  Alert,
+  Divider,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
 } from '@mui/material';
 import {
-  Search as SearchIcon,
-  Refresh as RefreshIcon,
-  Download as DownloadIcon,
-  Print as PrintIcon,
-  TrendingUp as TrendingUpIcon,
-  TrendingDown as TrendingDownIcon,
-  DirectionsCar as CarIcon,
+  LocalShipping as LoadIcon,
   LocalGasStation as FuelIcon,
-  AttachMoney as MoneyIcon,
-  Timeline as TimelineIcon,
-  People as PeopleIcon,
-  Warning as WarningIcon,
-  CheckCircle as CheckCircleIcon,
-  Assessment as AssessmentIcon,
-  DateRange as DateRangeIcon,
-  FilterList as FilterListIcon,
+  People as DriverIcon,
+  DirectionsCar as VehicleIcon,
+  Assessment as ReportIcon,
+  Print as PrintIcon,
+  Search as SearchIcon,
   Clear as ClearIcon,
+  Route as RouteIcon,
   PictureAsPdf as PdfIcon,
-  TableChart as TableChartIcon
 } from '@mui/icons-material';
-import { DatePicker } from '@mui/x-date-pickers/DatePicker';
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
-import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
-import dayjs from 'dayjs';
+import ReportDialog from '../components/ReportDialog';
+import ExportButton from '../components/ExportButton';
+import { reportService } from '../services/reportService';
+import { vehicleService } from '../services/vehicleService';
+import { driverService } from '../services/driverService';
 import { tripService } from '../services/tripService';
+import {
+  TRIP_REPORT_COLUMNS,
+  buildTripReportHtml,
+  filterTripsByDate,
+  summarizeTrips,
+  validateDateRange,
+} from '../utils/tripReporting';
 
-// Status configuration
-const STATUS_CONFIG = {
-  DRAFT: { color: '#9e9e9e', bgColor: '#f5f5f5', label: 'Draft', icon: '✏️' },
-  PLANNED: { color: '#0288d1', bgColor: '#e3f2fd', label: 'Planned', icon: '📅' },
-  ASSIGNED: { color: '#7b1fa2', bgColor: '#f3e5f5', label: 'Assigned', icon: '👤' },
-  IN_PROGRESS: { color: '#ed6c02', bgColor: '#fff3e0', label: 'In Progress', icon: '🚚' },
-  ACTIVE: { color: '#2e7d32', bgColor: '#e8f5e8', label: 'Active', icon: '✅' },
-  PENDING: { color: '#ff9800', bgColor: '#fff3e0', label: 'Pending', icon: '⏳' },
-  COMPLETED: { color: '#0097a7', bgColor: '#e0f7fa', label: 'Completed', icon: '🏁' },
-  CANCELLED: { color: '#d32f2f', bgColor: '#ffebee', label: 'Cancelled', icon: '❌' },
-  CLOSED: { color: '#5d4037', bgColor: '#efebe9', label: 'Closed', icon: '🔒' },
-  FINALIZED: { color: '#388e3c', bgColor: '#e8f5e8', label: 'Finalized', icon: '📊' }
-};
+// Statuses the backend accepts (TripController.VALID_STATUSES). 'ACTIVE' is not one of them -
+// filtering by it always returned nothing.
+const REPORT_STATUS_OPTIONS = [
+  'DRAFT', 'PLANNED', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD', 'COMPLETED', 'FINALIZED', 'CANCELLED',
+].map((s) => ({ id: s, label: s.replace(/_/g, ' ') }));
 
-const StatusChip = ({ status }) => {
-  const config = STATUS_CONFIG[status] || STATUS_CONFIG.DRAFT;
+const asArray = (res) => (Array.isArray(res) ? res : (res?.content || res?.data || []));
+
+const personLabel = (d) =>
+  d?.name || [d?.firstName, d?.lastName].filter(Boolean).join(' ') || d?.fullName || `Driver #${d?.id}`;
+
+// ============================================================
+// REPORT TYPES CONFIGURATION
+// ============================================================
+
+const REPORT_TYPES = [
+  {
+    id: 'trip',
+    name: 'Trip Report',
+    icon: RouteIcon,
+    color: '#4F46E5',
+    bgColor: '#EEF2FF',
+    description: 'Full trip details including driver, vehicle, fuel, and route information',
+    fields: [
+      { 
+        id: 'tripNumber', 
+        label: 'Trip Number', 
+        type: 'text', 
+        placeholder: 'Enter trip number (e.g., TRP-2026-001)',
+        required: true,
+      }
+    ],
+  },
+  {
+    id: 'load',
+    name: 'Load Report',
+    icon: LoadIcon,
+    color: '#059669',
+    bgColor: '#D1FAE5',
+    description: 'Complete load details including all trips, cargo, and distance calculations',
+    fields: [
+      { 
+        id: 'loadNumber', 
+        label: 'Load Number', 
+        type: 'text', 
+        placeholder: 'Enter load number (e.g., LOAD-2026-001)',
+        required: true,
+      }
+    ],
+  },
+  {
+    id: 'fuel',
+    name: 'Fuel Report',
+    icon: FuelIcon,
+    color: '#D97706',
+    bgColor: '#FEF3C7',
+    description: 'Fuel consumption, efficiency, and cost analysis by vehicle or date range',
+    fields: [
+      { 
+        id: 'vehicleId', 
+        label: 'Vehicle', 
+        type: 'select',
+        placeholder: 'Select vehicle',
+        required: false,
+      },
+      { 
+        id: 'dateRange', 
+        label: 'Date Range', 
+        type: 'daterange',
+        required: false,
+      },
+    ],
+  },
+  {
+    id: 'driver',
+    name: 'Driver Report',
+    icon: DriverIcon,
+    color: '#7C3AED',
+    bgColor: '#EDE9FE',
+    description: 'Driver performance, trip history, and efficiency metrics',
+    fields: [
+      { 
+        id: 'driverId', 
+        label: 'Driver', 
+        type: 'select',
+        placeholder: 'Select driver',
+        required: true,
+      },
+      { 
+        id: 'dateRange', 
+        label: 'Date Range', 
+        type: 'daterange',
+        required: false,
+      },
+    ],
+  },
+  {
+    id: 'vehicle',
+    name: 'Vehicle Report',
+    icon: VehicleIcon,
+    color: '#DC2626',
+    bgColor: '#FEE2E2',
+    description: 'Vehicle performance, maintenance, and trip history',
+    fields: [
+      { 
+        id: 'vehicleId', 
+        label: 'Vehicle', 
+        type: 'select',
+        placeholder: 'Select vehicle',
+        required: true,
+      },
+      { 
+        id: 'dateRange', 
+        label: 'Date Range', 
+        type: 'daterange',
+        required: false,
+      },
+    ],
+  },
+  {
+    id: 'custom',
+    name: 'Custom Report',
+    icon: ReportIcon,
+    color: '#6B7280',
+    bgColor: '#F3F4F6',
+    description: 'Build a custom report with your own filters and parameters',
+    fields: [
+      { 
+        id: 'dateRange', 
+        label: 'Date Range', 
+        type: 'daterange',
+        required: false,
+      },
+      { 
+        id: 'status', 
+        label: 'Status', 
+        type: 'select',
+        placeholder: 'Filter by status',
+        required: false,
+      },
+      { 
+        id: 'search', 
+        label: 'Search', 
+        type: 'text',
+        placeholder: 'Search trips...',
+        required: false,
+      },
+    ],
+  },
+];
+
+// ============================================================
+// REPORT CARD COMPONENT
+// ============================================================
+const ReportCard = ({ report, onSelect, isSelected }) => {
+  const Icon = report.icon;
+
   return (
-    <Chip
-      label={config.label}
-      size="small"
+    <Card
       sx={{
-        backgroundColor: config.bgColor,
-        color: config.color,
-        fontWeight: 600,
-        fontSize: '0.65rem',
-        height: 20,
-        border: `1px solid ${config.color}20`,
-        '& .MuiChip-label': { px: 1, py: 0.25 },
-        '& .MuiChip-icon': { fontSize: '0.7rem', ml: 0.5 }
+        height: '100%',
+        borderRadius: '16px',
+        border: isSelected ? `2px solid ${report.color}` : '1px solid #ECECEC',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        '&:hover': {
+          transform: 'translateY(-4px)',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.1)',
+          borderColor: report.color,
+        },
       }}
-      icon={<span>{config.icon}</span>}
-    />
+    >
+      <CardActionArea 
+        onClick={() => onSelect(report.id)}
+        sx={{ height: '100%', p: 2 }}
+      >
+        <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+          <Stack spacing={1.5} alignItems="center" textAlign="center">
+            <Box
+              sx={{
+                bgcolor: report.bgColor,
+                borderRadius: '12px',
+                p: 1.5,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Icon sx={{ fontSize: '2rem', color: report.color }} />
+            </Box>
+            <Typography variant="h6" fontWeight="600" sx={{ fontSize: '1rem' }}>
+              {report.name}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.75rem' }}>
+              {report.description}
+            </Typography>
+            {isSelected && (
+              <Chip
+                label="Selected"
+                size="small"
+                sx={{
+                  mt: 1,
+                  bgcolor: report.bgColor,
+                  color: report.color,
+                  fontWeight: 600,
+                  fontSize: '0.6rem',
+                }}
+              />
+            )}
+          </Stack>
+        </CardContent>
+      </CardActionArea>
+    </Card>
   );
 };
 
-// Stat Card Component
-const StatCard = ({ title, value, icon: Icon, color = 'primary', subtitle }) => (
-  <Card sx={{ height: '100%' }}>
-    <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center">
-        <Box>
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
-            {title}
-          </Typography>
-          <Typography variant="h6" fontWeight="bold" sx={{ fontSize: '1rem', mt: 0.25 }}>
-            {value}
-          </Typography>
-          {subtitle && (
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem' }}>
-              {subtitle}
-            </Typography>
-          )}
-        </Box>
-        <Box
-          sx={{
-            backgroundColor: `${color}.light`,
-            borderRadius: 1,
-            p: 0.75,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center'
-          }}
-        >
-          <Icon sx={{ fontSize: '1.2rem', color: `${color}.main` }} />
-        </Box>
-      </Stack>
-    </CardContent>
-  </Card>
-);
-
-const TripReports = () => {
-  const theme = useTheme();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const [reports, setReports] = useState([]);
-  const [filteredReports, setFilteredReports] = useState([]);
-  const [stats, setStats] = useState({
-    totalTrips: 0,
-    completedTrips: 0,
-    activeTrips: 0,
-    totalDistance: 0,
-    totalCost: 0,
-    avgDuration: 0,
-    onTimeRate: 0
-  });
-  
-  const [tabValue, setTabValue] = useState(0);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [dateRange, setDateRange] = useState({
-    start: dayjs().subtract(30, 'days'),
-    end: dayjs()
-  });
-  const [showFilterDialog, setShowFilterDialog] = useState(false);
-  const [exportLoading, setExportLoading] = useState(false);
-
-  // Fetch reports data
-  const fetchReports = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = {
-        startDate: dateRange.start?.format('YYYY-MM-DD'),
-        endDate: dateRange.end?.format('YYYY-MM-DD'),
-        ...(statusFilter !== 'all' && { status: statusFilter })
-      };
-
-      const data = await tripService.getTripReports(params);
-      setReports(data);
-      setFilteredReports(data);
-      
-      // Calculate stats
-      if (data && data.length > 0) {
-        const completed = data.filter(t => t.status === 'COMPLETED' || t.status === 'FINALIZED');
-        const active = data.filter(t => t.status === 'ACTIVE' || t.status === 'IN_PROGRESS');
-        const totalDistance = data.reduce((sum, t) => sum + (t.totalDistance || 0), 0);
-        const totalCost = data.reduce((sum, t) => sum + (t.costAmount || 0), 0);
-        const avgDuration = completed.length > 0 
-          ? completed.reduce((sum, t) => sum + (t.totalDurationHours || 0), 0) / completed.length
-          : 0;
-        
-        setStats({
-          totalTrips: data.length,
-          completedTrips: completed.length,
-          activeTrips: active.length,
-          totalDistance,
-          totalCost,
-          avgDuration,
-          onTimeRate: completed.length > 0 
-            ? (completed.filter(t => t.onTime !== false).length / completed.length) * 100
-            : 0
-        });
-      } else {
-        setStats({
-          totalTrips: 0,
-          completedTrips: 0,
-          activeTrips: 0,
-          totalDistance: 0,
-          totalCost: 0,
-          avgDuration: 0,
-          onTimeRate: 0
-        });
-      }
-    } catch (err) {
-      console.error('Error fetching reports:', err);
-      setError('Failed to load trip reports');
-      // Set some sample data for demo
-      setReports(generateSampleData());
-      setFilteredReports(generateSampleData());
-    } finally {
-      setLoading(false);
-    }
-  }, [dateRange, statusFilter]);
-
-  // Generate sample data for demo
-  const generateSampleData = () => {
-    const statuses = ['PLANNED', 'ACTIVE', 'COMPLETED', 'FINALIZED', 'CANCELLED'];
-    const cities = ['Johannesburg', 'Cape Town', 'Durban', 'Pretoria', 'Port Elizabeth', 'Bloemfontein'];
-    const sampleData = [];
-    
-    for (let i = 1; i <= 25; i++) {
-      const status = statuses[Math.floor(Math.random() * statuses.length)];
-      const origin = cities[Math.floor(Math.random() * cities.length)];
-      const dest = cities[Math.floor(Math.random() * cities.length)];
-      const distance = Math.floor(Math.random() * 800) + 100;
-      const duration = distance / 80 + Math.random() * 2;
-      
-      sampleData.push({
-        id: i,
-        tripNumber: `TRP-${String(1000 + i)}`,
-        status,
-        origin,
-        destination: dest,
-        originCity: origin,
-        destinationCity: dest,
-        totalDistance: distance,
-        totalDurationHours: duration,
-        costAmount: distance * 12 + Math.random() * 500,
-        plannedStartDate: dayjs().subtract(Math.floor(Math.random() * 30), 'days').toISOString(),
-        plannedEndDate: dayjs().subtract(Math.floor(Math.random() * 10), 'days').toISOString(),
-        driverName: `Driver ${i}`,
-        vehicleRegistration: `ABC-${String(100 + i).padStart(3, '0')}`,
-        onTime: Math.random() > 0.2,
-        fuelUsedLiters: distance * 0.3 + Math.random() * 20
-      });
-    }
-    return sampleData;
-  };
-
-  useEffect(() => {
-    fetchReports();
-  }, [fetchReports]);
-
-  // Filter reports based on search
-  useEffect(() => {
-    if (!reports || reports.length === 0) {
-      setFilteredReports([]);
-      return;
-    }
-
-    let filtered = reports;
-    
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      filtered = filtered.filter(trip =>
-        trip.tripNumber?.toLowerCase().includes(term) ||
-        trip.originCity?.toLowerCase().includes(term) ||
-        trip.destinationCity?.toLowerCase().includes(term) ||
-        trip.driverName?.toLowerCase().includes(term)
+// ============================================================
+// PARAMETER INPUT COMPONENT
+// ============================================================
+const ParameterInput = ({ field, value, onChange, options = [] }) => {
+  switch (field.type) {
+    case 'select':
+      return (
+        <FormControl fullWidth size="small">
+          <InputLabel sx={{ fontSize: '0.75rem' }}>{field.label}</InputLabel>
+          <Select
+            value={value || ''}
+            onChange={(e) => onChange(field.id, e.target.value)}
+            label={field.label}
+            sx={{ fontSize: '0.75rem', borderRadius: '10px' }}
+          >
+            <MenuItem value="" sx={{ fontSize: '0.75rem' }}>
+              Select {field.label}
+            </MenuItem>
+            {/* plain-string options used to get value={undefined} (could not be selected) */}
+            {options.map((opt) => {
+              const val = typeof opt === 'object' ? (opt.id ?? opt.value) : opt;
+              const label = typeof opt === 'object' ? (opt.label || opt.name || String(val)) : String(opt);
+              return (
+                <MenuItem key={String(val)} value={val} sx={{ fontSize: '0.75rem' }}>
+                  {label}
+                </MenuItem>
+              );
+            })}
+          </Select>
+        </FormControl>
       );
-    }
-    
-    setFilteredReports(filtered);
-  }, [searchTerm, reports]);
 
-  const handleExport = async (format = 'csv') => {
-    setExportLoading(true);
-    try {
-      await tripService.exportReports({ format, ...dateRange });
-      // Show success message
-    } catch (err) {
-      console.error('Export failed:', err);
-    } finally {
-      setExportLoading(false);
-    }
-  };
-
-  const handleApplyFilters = () => {
-    setShowFilterDialog(false);
-    fetchReports();
-  };
-
-  const handleClearFilters = () => {
-    setStatusFilter('all');
-    setDateRange({
-      start: dayjs().subtract(30, 'days'),
-      end: dayjs()
-    });
-    setSearchTerm('');
-    setShowFilterDialog(false);
-    fetchReports();
-  };
-
-  const formatCurrency = (amount) => {
-    if (!amount) return 'R 0.00';
-    return new Intl.NumberFormat('en-ZA', {
-      style: 'currency',
-      currency: 'ZAR',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(amount);
-  };
-
-  const formatNumber = (num, decimals = 0) => {
-    if (!num) return '0';
-    return new Intl.NumberFormat('en-ZA', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals
-    }).format(num);
-  };
-
-  return (
-    <LocalizationProvider dateAdapter={AdapterDayjs}>
-      <Box>
-        {/* Header */}
-        <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-          <Box>
-            <Typography variant="h6" fontWeight="600" sx={{ fontSize: '1.1rem' }}>
-              Trip Reports
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-              Track and analyze trip performance
-            </Typography>
-          </Box>
-          <Stack direction="row" spacing={0.75}>
-            <Button
-              startIcon={<RefreshIcon sx={{ fontSize: '0.9rem' }} />}
-              onClick={fetchReports}
-              variant="outlined"
-              size="small"
-              sx={{ fontSize: '0.75rem', py: 0.5 }}
-            >
-              Refresh
-            </Button>
-            <Button
-              startIcon={<FilterListIcon sx={{ fontSize: '0.9rem' }} />}
-              onClick={() => setShowFilterDialog(true)}
-              variant="outlined"
-              size="small"
-              sx={{ fontSize: '0.75rem', py: 0.5 }}
-            >
-              Filters
-            </Button>
-            <Button
-              startIcon={<DownloadIcon sx={{ fontSize: '0.9rem' }} />}
-              onClick={() => handleExport('csv')}
-              variant="contained"
-              size="small"
-              sx={{ fontSize: '0.75rem', py: 0.5 }}
-              disabled={exportLoading}
-            >
-              {exportLoading ? <CircularProgress size={16} /> : 'Export'}
-            </Button>
-          </Stack>
-        </Box>
-
-        {/* Stats Cards */}
-        <Grid container spacing={1.5} sx={{ mb: 2 }}>
-          <Grid item xs={6} sm={4} md={2}>
-            <StatCard
-              title="Total Trips"
-              value={stats.totalTrips}
-              icon={TimelineIcon}
-              color="primary"
-            />
-          </Grid>
-          <Grid item xs={6} sm={4} md={2}>
-            <StatCard
-              title="Completed"
-              value={`${stats.completedTrips}/${stats.totalTrips}`}
-              icon={CheckCircleIcon}
-              color="success"
-              subtitle={`${stats.totalTrips > 0 ? Math.round((stats.completedTrips / stats.totalTrips) * 100) : 0}% completion`}
-            />
-          </Grid>
-          <Grid item xs={6} sm={4} md={2}>
-            <StatCard
-              title="Active Trips"
-              value={stats.activeTrips}
-              icon={CarIcon}
-              color="warning"
-            />
-          </Grid>
-          <Grid item xs={6} sm={4} md={2}>
-            <StatCard
-              title="Total Distance"
-              value={`${formatNumber(stats.totalDistance)} km`}
-              icon={CarIcon}
-              color="info"
-            />
-          </Grid>
-          <Grid item xs={6} sm={4} md={2}>
-            <StatCard
-              title="Total Cost"
-              value={formatCurrency(stats.totalCost)}
-              icon={MoneyIcon}
-              color="error"
-            />
-          </Grid>
-          <Grid item xs={6} sm={4} md={2}>
-            <StatCard
-              title="On-Time Rate"
-              value={`${stats.onTimeRate.toFixed(0)}%`}
-              icon={AssessmentIcon}
-              color="success"
-            />
-          </Grid>
-        </Grid>
-
-        {/* Search Bar */}
-        <Paper sx={{ p: 1, mb: 2 }}>
+    case 'daterange':
+      return (
+        <Stack direction="row" spacing={1}>
           <TextField
             fullWidth
             size="small"
-            placeholder="Search trips by number, city, or driver..."
+            type="date"
+            label="From"
+            value={value?.from || ''}
+            onChange={(e) => onChange(field.id, { ...value, from: e.target.value })}
+            InputLabelProps={{ shrink: true }}
+            sx={{ '& .MuiInputLabel-root': { fontSize: '0.75rem' } }}
+          />
+          <TextField
+            fullWidth
+            size="small"
+            type="date"
+            label="To"
+            value={value?.to || ''}
+            onChange={(e) => onChange(field.id, { ...value, to: e.target.value })}
+            InputLabelProps={{ shrink: true }}
+            sx={{ '& .MuiInputLabel-root': { fontSize: '0.75rem' } }}
+          />
+        </Stack>
+      );
+
+    default:
+      return (
+        <TextField
+          fullWidth
+          size="small"
+          label={field.label}
+          placeholder={field.placeholder}
+          value={value || ''}
+          onChange={(e) => {
+            const newValue = field.id === 'tripNumber' || field.id === 'loadNumber' 
+              ? e.target.value.toUpperCase() 
+              : e.target.value;
+            onChange(field.id, newValue);
+          }}
+          required={field.required}
+          sx={{ 
+            '& .MuiInputLabel-root': { fontSize: '0.75rem' },
+            '& .MuiInputBase-root': { fontSize: '0.75rem', borderRadius: '10px' },
+          }}
+          InputProps={{
+            startAdornment: field.type === 'text' && (
+              <InputAdornment position="start">
+                <SearchIcon sx={{ fontSize: '0.9rem', color: '#6B7280' }} />
+              </InputAdornment>
+            ),
+            endAdornment: value && (
+              <InputAdornment position="end">
+                <IconButton 
+                  size="small" 
+                  onClick={() => onChange(field.id, '')}
+                >
+                  <ClearIcon sx={{ fontSize: '0.7rem' }} />
+                </IconButton>
+              </InputAdornment>
+            ),
+          }}
+        />
+      );
+  }
+};
+
+// ============================================================
+// MAIN COMPONENT
+// ============================================================
+const TripReports = () => {
+  // ✅ Report Viewer state
+  const [showReportViewer, setShowReportViewer] = useState(false);
+  const [reportViewerData, setReportViewerData] = useState(null);
+  const [reportViewerType, setReportViewerType] = useState('trip');
+  const [reportViewerTitle, setReportViewerTitle] = useState('');
+  const [reportViewerLoading, setReportViewerLoading] = useState(false);
+  const [reportViewerError, setReportViewerError] = useState(null);
+  
+  // ✅ Report selection state
+  const [selectedReport, setSelectedReport] = useState(null);
+  const [parameters, setParameters] = useState({});
+  const [error, setError] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  
+  // ✅ Dropdown options
+  const [vehicles, setVehicles] = useState([]);
+  const [drivers, setDrivers] = useState([]);
+  const [loadingOptions, setLoadingOptions] = useState(false);
+
+  // Rows behind the last driver / vehicle / custom report (for CSV / Excel export)
+  const [lastReport, setLastReport] = useState(null);
+
+  const selectedReportConfig = REPORT_TYPES.find(r => r.id === selectedReport);
+  const isReportValid = selectedReportConfig?.fields.every(f => 
+    !f.required || (parameters[f.id] && parameters[f.id] !== '')
+  );
+
+  // Load options for select fields
+  useEffect(() => {
+    if (selectedReport) {
+      loadOptions(selectedReport);
+    }
+  }, [selectedReport]);
+
+  const loadOptions = async (reportType) => {
+    setLoadingOptions(true);
+    try {
+      if (reportType === 'fuel' || reportType === 'vehicle') {
+        const response = await vehicleService.getAllVehicles();
+        setVehicles(asArray(response));
+      }
+      if (reportType === 'driver') {
+        const response = await driverService.getAllDrivers();
+        setDrivers(asArray(response));
+      }
+    } catch (error) {
+      console.error('Error loading options:', error);
+      setError('Could not load the vehicle / driver list. Refresh the page and try again.');
+    } finally {
+      setLoadingOptions(false);
+    }
+  };
+
+  const getOptionsForField = (fieldId) => {
+    if (fieldId === 'vehicleId') {
+      return vehicles.map(v => ({
+        id: v.id,
+        label: v.registrationNumber || `${v.make} ${v.model}`
+      }));
+    }
+    if (fieldId === 'driverId') {
+      return drivers.map(d => ({
+        id: d.id,
+        label: personLabel(d)
+      }));
+    }
+    if (fieldId === 'status') {
+      return REPORT_STATUS_OPTIONS;
+    }
+    return [];
+  };
+
+  const labelFor = (fieldId, id) =>
+    getOptionsForField(fieldId).find((o) => String(o.id) === String(id))?.label || `#${id}`;
+
+  /** Driver / vehicle / custom reports - built from the trips API (no backend changes needed). */
+  const buildTripListReport = async (params) => {
+    let trips;
+    let title;
+    const subtitleParts = [];
+
+    if (selectedReport === 'driver') {
+      trips = await tripService.fetchAllTripsFor('driver', params.driverId);
+      title = `Driver Report: ${labelFor('driverId', params.driverId)}`;
+    } else if (selectedReport === 'vehicle') {
+      trips = await tripService.fetchAllTripsFor('vehicle', params.vehicleId);
+      title = `Vehicle Report: ${labelFor('vehicleId', params.vehicleId)}`;
+    } else {
+      const filters = {};
+      if (params.status) {
+        filters.status = params.status;
+        subtitleParts.push(`Status: ${params.status}`);
+      }
+      if (params.search) {
+        filters.search = params.search;
+        subtitleParts.push(`Search: "${params.search}"`);
+      }
+      trips = await tripService.fetchAllTrips(filters);
+      title = 'Custom Trip Report';
+    }
+
+    const rows = filterTripsByDate(trips, params.startDate, params.endDate);
+    if (params.startDate || params.endDate) {
+      subtitleParts.unshift(`Period: ${params.startDate || 'start'} to ${params.endDate || 'today'}`);
+    }
+    subtitleParts.push(`Generated ${new Date().toLocaleString('en-ZA')}`);
+    const subtitle = subtitleParts.join('  •  ');
+
+    setLastReport({ title, subtitle, rows });
+    return {
+      title,
+      html: buildTripReportHtml({ title, subtitle, summary: summarizeTrips(rows), columns: TRIP_REPORT_COLUMNS, rows }),
+    };
+  };
+
+  const filteredReports = REPORT_TYPES.filter(report =>
+    report.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    report.description.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  // ============================================================
+  // REPORT GENERATION
+  // ============================================================
+
+  const handleGenerateReport = async () => {
+    if (!selectedReport) {
+      setError('Please select a report type');
+      return;
+    }
+
+    // Validate required fields
+    const missingField = selectedReportConfig?.fields.find(f => f.required && !parameters[f.id]);
+    if (missingField) {
+      setError(`Please enter ${missingField.label}`);
+      return;
+    }
+
+    const rangeError = validateDateRange(parameters.dateRange?.from, parameters.dateRange?.to);
+    if (rangeError) {
+      setError(rangeError);
+      return;
+    }
+    setLastReport(null);
+
+    setReportViewerLoading(true);
+    setReportViewerError(null);
+    setError(null);
+
+    try {
+      // Prepare parameters
+      const params = { ...parameters };
+      
+      // Handle date range
+      if (params.dateRange) {
+        params.startDate = params.dateRange.from || null;
+        params.endDate = params.dateRange.to || null;
+        delete params.dateRange;
+      }
+
+      let htmlContent = null;
+      let reportTitle = '';
+      let reportType = selectedReport;
+
+      console.log('🔄 Generating report with params:', params);
+
+      // Call the appropriate report service
+      switch (selectedReport) {
+        case 'trip':
+          if (!params.tripNumber) {
+            setError('Please enter a trip number');
+            setReportViewerLoading(false);
+            return;
+          }
+          reportTitle = `Trip Report: ${params.tripNumber}`;
+          htmlContent = await reportService.generateTripReport(params.tripNumber);
+          break;
+
+        case 'load':
+          if (!params.loadNumber) {
+            setError('Please enter a load number');
+            setReportViewerLoading(false);
+            return;
+          }
+          reportTitle = `Load Report: ${params.loadNumber}`;
+          htmlContent = await reportService.generateLoadReport(params.loadNumber);
+          break;
+
+        case 'fuel':
+          reportTitle = 'Fuel Consumption Report';
+          const vehicleId = params.vehicleId || null;
+          const startDate = params.startDate || null;
+          const endDate = params.endDate || null;
+          
+          console.log('📊 Fuel report params:', { vehicleId, startDate, endDate });
+          htmlContent = await reportService.generateFuelReport(vehicleId, startDate, endDate);
+          break;
+
+        case 'driver':
+        case 'vehicle':
+        case 'custom': {
+          // previously: "Report type ... is not fully implemented yet"
+          const built = await buildTripListReport(params);
+          reportTitle = built.title;
+          htmlContent = built.html;
+          break;
+        }
+
+        default:
+          setError(`Unknown report type "${selectedReport}"`);
+          setReportViewerLoading(false);
+          return;
+      }
+
+      console.log('📥 Received HTML content length:', htmlContent?.length);
+
+      // ✅ Check if we got valid HTML content
+      if (!htmlContent || typeof htmlContent !== 'string') {
+        setReportViewerError('Failed to generate report: No content received');
+        setError('Failed to generate report: No content received');
+        setReportViewerLoading(false);
+        return;
+      }
+
+      // ✅ Validate it's HTML
+      if (htmlContent.trim().startsWith('<')) {
+        console.log('✅ Valid HTML content received');
+        setReportViewerData(htmlContent);
+        setReportViewerType(selectedReport);
+        setReportViewerTitle(reportTitle);
+        setShowReportViewer(true);
+        setReportViewerLoading(false);
+      } else {
+        console.error('❌ Content is not HTML:', htmlContent.substring(0, 200));
+        setReportViewerError('Generated content is not valid HTML. Please try again.');
+        setError('Generated content is not valid HTML. Please try again.');
+        setReportViewerLoading(false);
+      }
+
+    } catch (err) {
+      console.error('❌ Error generating report:', err);
+      
+      // ✅ Check if error contains HTML content we can show
+      if (err.message && err.message.includes('<!DOCTYPE')) {
+        setReportViewerData(err.message);
+        setReportViewerType(selectedReport);
+        setReportViewerTitle(`Report (Error)`);
+        setReportViewerError('Report generated with warnings');
+        setShowReportViewer(true);
+      } else {
+        const msg = err.userMessage || err.message || 'Failed to generate report. Please try again.';
+        setReportViewerError(msg);
+        // the viewer is closed at this point, so also show the message on the page
+        setError(msg);
+      }
+      setReportViewerLoading(false);
+    }
+  };
+
+  const handleParameterChange = (fieldId, value) => {
+    setParameters(prev => ({ ...prev, [fieldId]: value }));
+    setError(null);
+    setReportViewerError(null);
+  };
+
+  const handleClearParameters = () => {
+    setParameters({});
+    setLastReport(null);
+    setError(null);
+    setReportViewerError(null);
+  };
+
+  const handleSelectReport = (reportId) => {
+    if (selectedReport === reportId) {
+      setSelectedReport(null);
+      setParameters({});
+    } else {
+      setSelectedReport(reportId);
+      setParameters({});
+    }
+    setLastReport(null);
+    setError(null);
+    setReportViewerError(null);
+  };
+
+  const handleCloseViewer = () => {
+    setShowReportViewer(false);
+    setReportViewerData(null);
+    setReportViewerError(null);
+  };
+
+  return (
+    <Box sx={{ 
+      bgcolor: '#F7F7FC', 
+      minHeight: '100vh',
+      p: { xs: 1.5, sm: 2, md: 2.5, lg: 3 }
+    }}>
+      <Box sx={{ maxWidth: '1600px', margin: '0 auto' }}>
+        
+        {/* HEADER */}
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          justifyContent="space-between"
+          alignItems={{ xs: 'flex-start', sm: 'center' }}
+          mb={{ xs: 2, sm: 2.5 }}
+          spacing={{ xs: 1, sm: 0 }}
+        >
+          <Box>
+            <Typography variant="h5" fontWeight="700" sx={{ fontSize: { xs: '1.1rem', sm: '1.3rem' } }}>
+              Report Center
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }}>
+              Generate and view detailed reports for trips, loads, fuel, drivers, and vehicles
+            </Typography>
+          </Box>
+        </Stack>
+
+        {/* SEARCH FILTER */}
+        <Paper
+          elevation={0}
+          sx={{
+            p: { xs: 1.5, sm: 2 },
+            mb: { xs: 2, sm: 2.5 },
+            borderRadius: '12px',
+            border: '1px solid #ECECEC',
+            bgcolor: '#FFFFFF'
+          }}
+        >
+          <TextField
+            fullWidth
+            size="small"
+            placeholder="Search report types..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            sx={{ '& .MuiInputLabel-root': { fontSize: '0.75rem' } }}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <SearchIcon sx={{ fontSize: '0.9rem' }} />
+                  <SearchIcon sx={{ fontSize: '0.9rem', color: '#6B7280' }} />
                 </InputAdornment>
               ),
               endAdornment: searchTerm && (
@@ -444,210 +717,186 @@ const TripReports = () => {
                   </IconButton>
                 </InputAdornment>
               ),
-              sx: { fontSize: '0.8rem' }
             }}
           />
         </Paper>
 
-        {/* Error Display */}
+        {/* ============================================================
+            REPORT VIEWER
+            ============================================================ */}
+        {/* Full-screen report (was ReportViewer, which showed at the side of the screen) */}
+        <ReportDialog
+          open={showReportViewer}
+          onClose={handleCloseViewer}
+          reportType={reportViewerType}
+          title={reportViewerTitle}
+          html={reportViewerData}
+          warning={showReportViewer ? reportViewerError : null}
+        />
+        
+        {/* ERROR DISPLAY */}
         {error && (
-          <Alert severity="error" sx={{ mb: 2, fontSize: '0.8rem' }} onClose={() => setError(null)}>
+          <Alert 
+            severity="error" 
+            sx={{ mb: 2, borderRadius: '12px' }}
+            onClose={() => setError(null)}
+          >
             {error}
           </Alert>
         )}
 
-        {/* Loading State */}
-        {loading && (
-          <Box sx={{ width: '100%', mb: 2 }}>
-            <LinearProgress />
-          </Box>
+        {/* REPORT TYPES GRID */}
+        <Typography variant="subtitle2" fontWeight="600" sx={{ mb: 1.5, fontSize: '0.85rem' }}>
+          Available Reports
+        </Typography>
+
+        <Grid container spacing={{ xs: 1.5, sm: 2, md: 2.5 }}>
+          {filteredReports.length === 0 ? (
+            <Grid size={{ xs: 12 }}>
+              <Paper sx={{ p: 4, textAlign: 'center', borderRadius: '12px' }}>
+                <Typography color="text.secondary" sx={{ fontSize: '0.9rem' }}>
+                  No report types match your search
+                </Typography>
+              </Paper>
+            </Grid>
+          ) : (
+            filteredReports.map((report) => (
+              <Grid key={report.id} size={{ xs: 12, sm: 6, md: 4, lg: 3 }}>
+                <ReportCard
+                  report={report}
+                  isSelected={selectedReport === report.id}
+                  onSelect={handleSelectReport}
+                />
+              </Grid>
+            ))
+          )}
+        </Grid>
+
+        {/* PARAMETERS PANEL */}
+        {selectedReport && selectedReportConfig && (
+          <Paper
+            elevation={0}
+            sx={{
+              mt: { xs: 2, sm: 2.5 },
+              p: { xs: 2, sm: 2.5 },
+              borderRadius: '12px',
+              border: '1px solid #ECECEC',
+              bgcolor: '#FFFFFF',
+            }}
+          >
+            <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Box
+                  sx={{
+                    bgcolor: selectedReportConfig.bgColor,
+                    borderRadius: '8px',
+                    p: 0.75,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <selectedReportConfig.icon sx={{ fontSize: '1.2rem', color: selectedReportConfig.color }} />
+                </Box>
+                <Typography variant="h6" fontWeight="600" sx={{ fontSize: '1rem' }}>
+                  {selectedReportConfig.name} Parameters
+                </Typography>
+                <Chip
+                  label={selectedReportConfig.fields.filter(f => f.required).length > 0 ? 'Required fields' : 'Optional'}
+                  size="small"
+                  sx={{ 
+                    fontSize: '0.55rem', 
+                    height: 20,
+                    bgcolor: '#F3F4F6',
+                    color: '#6B7280',
+                  }}
+                />
+              </Stack>
+              <Stack direction="row" spacing={1}>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={handleClearParameters}
+                  sx={{ fontSize: '0.75rem', textTransform: 'none', borderRadius: '10px' }}
+                >
+                  Clear All
+                </Button>
+                {/* server PDF exists for the Trip report only (was shown, disabled, on every report) */}
+                {selectedReport === 'trip' && (
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<PdfIcon />}
+                    onClick={async () => {
+                      try {
+                        await reportService.downloadTripReportPDF(parameters.tripNumber);
+                      } catch (error) {
+                        setError('Failed to download PDF: ' + (error.userMessage || error.message));
+                      }
+                    }}
+                    disabled={!parameters.tripNumber}
+                    sx={{ 
+                      fontSize: '0.75rem', 
+                      textTransform: 'none',
+                      borderRadius: '10px',
+                    }}
+                  >
+                    Download PDF
+                  </Button>
+                )}
+                {/* CSV / Excel / PDF of the trips behind the last driver / vehicle / custom report */}
+                {['driver', 'vehicle', 'custom'].includes(selectedReport) && (
+                  <ExportButton
+                    title={lastReport?.title || 'Trip report'}
+                    subtitle={lastReport?.subtitle || ''}
+                    columns={TRIP_REPORT_COLUMNS}
+                    fetchRows={async () => lastReport?.rows || []}
+                    disabled={!lastReport}
+                    onError={(msg) => setError(msg)}
+                  />
+                )}
+                <Button
+                  variant="contained"
+                  size="small"
+                  onClick={handleGenerateReport}
+                  disabled={reportViewerLoading || !isReportValid}
+                  sx={{ 
+                    fontSize: '0.75rem', 
+                    textTransform: 'none', 
+                    borderRadius: '10px',
+                    background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)',
+                    '&:hover': { background: 'linear-gradient(135deg, #4338CA 0%, #4F46E5 100%)' }
+                  }}
+                >
+                  {reportViewerLoading ? <CircularProgress size={16} /> : 'Generate Report'}
+                </Button>
+              </Stack>
+            </Stack>
+
+            <Divider sx={{ mb: 2 }} />
+
+            <Grid container spacing={{ xs: 1.5, sm: 2 }}>
+              {selectedReportConfig.fields.map((field) => (
+                <Grid key={field.id} size={{ xs: 12, sm: field.type === 'daterange' ? 12 : 6, md: field.type === 'daterange' ? 12 : 4 }}>
+                  <ParameterInput
+                    field={field}
+                    value={parameters[field.id]}
+                    onChange={handleParameterChange}
+                    options={getOptionsForField(field.id)}
+                  />
+                  {field.required && !parameters[field.id] && (
+                    <Typography variant="caption" color="error" sx={{ fontSize: '0.6rem', mt: 0.5, display: 'block' }}>
+                      * Required
+                    </Typography>
+                  )}
+                </Grid>
+              ))}
+            </Grid>
+          </Paper>
         )}
 
-        {/* Reports Table */}
-        <TableContainer component={Paper} sx={{ borderRadius: 1 }}>
-          <Table size="small">
-            <TableHead sx={{ bgcolor: '#f5f5f5' }}>
-              <TableRow>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Trip #</TableCell>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Status</TableCell>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Route</TableCell>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Driver</TableCell>
-                <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Vehicle</TableCell>
-                <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Distance</TableCell>
-                <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Duration</TableCell>
-                <TableCell align="right" sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>Cost</TableCell>
-                <TableCell align="center" sx={{ fontSize: '0.7rem', fontWeight: 600, py: 1 }}>On-Time</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {filteredReports.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={9} align="center" sx={{ py: 3 }}>
-                    <Typography color="text.secondary" sx={{ fontSize: '0.8rem' }}>
-                      {searchTerm || statusFilter !== 'all' 
-                        ? 'No trips match your filters' 
-                        : 'No trip reports available'}
-                    </Typography>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredReports.map((trip) => (
-                  <TableRow key={trip.id} hover>
-                    <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                      <Typography fontWeight="500" sx={{ fontSize: '0.75rem' }}>
-                        {trip.tripNumber}
-                      </Typography>
-                    </TableCell>
-                    <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                      <StatusChip status={trip.status} />
-                    </TableCell>
-                    <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                      <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-                        {trip.originCity || trip.origin} → {trip.destinationCity || trip.destination}
-                      </Typography>
-                    </TableCell>
-                    <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                      {trip.driverName || 'N/A'}
-                    </TableCell>
-                    <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                      {trip.vehicleRegistration || 'N/A'}
-                    </TableCell>
-                    <TableCell align="right" sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                      {formatNumber(trip.totalDistance)} km
-                    </TableCell>
-                    <TableCell align="right" sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                      {trip.totalDurationHours ? `${trip.totalDurationHours.toFixed(1)}h` : '-'}
-                    </TableCell>
-                    <TableCell align="right" sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                      {formatCurrency(trip.costAmount)}
-                    </TableCell>
-                    <TableCell align="center" sx={{ fontSize: '0.75rem', py: 0.75 }}>
-                      {trip.onTime !== undefined && (
-                        <Chip
-                          label={trip.onTime ? 'Yes' : 'No'}
-                          size="small"
-                          color={trip.onTime ? 'success' : 'error'}
-                          sx={{ height: 18, fontSize: '0.6rem' }}
-                        />
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </TableContainer>
-
-        {/* Footer */}
-        <Box display="flex" justifyContent="space-between" alignItems="center" mt={1.5}>
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-            Showing {filteredReports.length} of {reports.length} trips
-          </Typography>
-          <Stack direction="row" spacing={0.75}>
-            <Tooltip title="Print Report">
-              <IconButton size="small" onClick={() => window.print()}>
-                <PrintIcon sx={{ fontSize: '0.9rem' }} />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title="Export to PDF">
-              <IconButton size="small" onClick={() => handleExport('pdf')} disabled={exportLoading}>
-                <PdfIcon sx={{ fontSize: '0.9rem' }} />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title="Export to Excel">
-              <IconButton size="small" onClick={() => handleExport('csv')} disabled={exportLoading}>
-                <TableChartIcon sx={{ fontSize: '0.9rem' }} />
-              </IconButton>
-            </Tooltip>
-          </Stack>
-        </Box>
-
-        {/* Filter Dialog */}
-        <Dialog 
-          open={showFilterDialog} 
-          onClose={() => setShowFilterDialog(false)} 
-          maxWidth="sm" 
-          fullWidth
-          PaperProps={{ sx: { borderRadius: 1.5 } }}
-        >
-          <DialogTitle sx={{ py: 1.5, px: 2, borderBottom: 1, borderColor: 'divider' }}>
-            <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 600 }}>
-              Filter Reports
-            </Typography>
-          </DialogTitle>
-          <DialogContent sx={{ p: 2 }}>
-            <Stack spacing={2}>
-              <FormControl fullWidth size="small">
-                <InputLabel sx={{ fontSize: '0.75rem' }}>Status</InputLabel>
-                <Select
-                  value={statusFilter}
-                  label="Status"
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  sx={{ fontSize: '0.75rem' }}
-                >
-                  <MenuItem value="all" sx={{ fontSize: '0.75rem' }}>All Statuses</MenuItem>
-                  {Object.keys(STATUS_CONFIG).map(status => (
-                    <MenuItem key={status} value={status} sx={{ fontSize: '0.75rem' }}>
-                      {STATUS_CONFIG[status].label}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-
-              <DatePicker
-                label="Start Date"
-                value={dateRange.start}
-                onChange={(newValue) => setDateRange({ ...dateRange, start: newValue })}
-                slotProps={{
-                  textField: {
-                    fullWidth: true,
-                    size: 'small',
-                    sx: { '& .MuiInputLabel-root': { fontSize: '0.75rem' } }
-                  }
-                }}
-              />
-
-              <DatePicker
-                label="End Date"
-                value={dateRange.end}
-                onChange={(newValue) => setDateRange({ ...dateRange, end: newValue })}
-                slotProps={{
-                  textField: {
-                    fullWidth: true,
-                    size: 'small',
-                    sx: { '& .MuiInputLabel-root': { fontSize: '0.75rem' } }
-                  }
-                }}
-              />
-            </Stack>
-          </DialogContent>
-          <DialogActions sx={{ p: 2, borderTop: 1, borderColor: 'divider' }}>
-            <Button 
-              onClick={handleClearFilters}
-              size="small"
-              sx={{ fontSize: '0.8rem' }}
-            >
-              Clear All
-            </Button>
-            <Button 
-              onClick={() => setShowFilterDialog(false)}
-              size="small"
-              sx={{ fontSize: '0.8rem' }}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleApplyFilters}
-              variant="contained"
-              size="small"
-              sx={{ fontSize: '0.8rem' }}
-            >
-              Apply Filters
-            </Button>
-          </DialogActions>
-        </Dialog>
       </Box>
-    </LocalizationProvider>
+    </Box>
   );
 };
 

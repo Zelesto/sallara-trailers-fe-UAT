@@ -15,7 +15,7 @@ import {
   useTheme,
   useMediaQuery,
   Stack,
-  CircularProgress,  // ← THIS WAS MISSING!
+  CircularProgress,
 } from '@mui/material';
 import {
   Visibility,
@@ -54,11 +54,15 @@ const Login = () => {
     setLoading(true);
 
     try {
-      const { token } = await login(credentials);
-      if (!token) {
-        throw new Error('No token returned from backend');
+      const result = await login(credentials);
+      
+      if (result.success) {
+        // Login successful - navigate to dashboard
+        navigate(from, { replace: true });
+      } else {
+        // Login failed - show error
+        setError(result.error || 'Login failed');
       }
-      navigate(from, { replace: true });
     } catch (err) {
       setError(err.message || 'Login failed');
     } finally {
@@ -215,7 +219,7 @@ const Login = () => {
                 mt: 0.25,
               }}
             >
-              v1.2.1 • 15 AUG 2026
+              v1.3.3 • 21 OCT 2026
             </Typography>
           </Box>
 

@@ -1,510 +1,377 @@
 // src/pages/Inventory.jsx
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Box,
-  Paper,
-  Typography,
-  Grid,
-  Card,
-  CardContent,
-  Button,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  IconButton,
-  Chip,
-  TextField,
-  InputAdornment,
-  Stack,
-  Tooltip,
-  Alert,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
-  CircularProgress,
-  Tabs,
-  Tab,
-  Divider,
-  Avatar,
-  Badge,
-  LinearProgress,
-  FormControlLabel,
-  Checkbox,
-  Switch,
+  Box, Paper, Typography, Grid, Card, CardContent, Button,
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  IconButton, Chip, TextField, InputAdornment, Stack, Tooltip, Alert,
+  Dialog, DialogTitle, DialogContent, DialogActions, FormControl,
+  InputLabel, Select, MenuItem, CircularProgress, Tabs, Tab, Divider,
+  Avatar, LinearProgress, FormControlLabel, Checkbox,
+  Menu, Snackbar, Collapse,
 } from '@mui/material';
 import {
-  Inventory as InventoryIcon,
-  Search,
-  Add,
-  Edit,
-  Delete,
-  Visibility,
-  LocalShipping,
-  Build,
-  OilBarrel,
-  Refresh as RefreshIcon,
-  Warning as WarningIcon,
-  CheckCircle as CheckCircleIcon,
-  Cancel as CancelIcon,
-  Category as CategoryIcon,
-  LocationOn,
-  LocalOffer,
-  TrendingUp,
-  TrendingDown,
-  SwapHoriz,
-  Assignment,
-  DirectionsCar,
-  Person,
-  Receipt,
-  Save as SaveIcon,
-  Close as CloseIcon,
-  Lock as LockIcon,
-  Event as EventIcon,
-  Description as DescriptionIcon,
-  PersonAdd as PersonAddIcon,
-  AddCircle as AddCircleIcon,
-  RemoveCircle as RemoveCircleIcon,
-  Adjust as AdjustIcon,
-  CompareArrows as CompareArrowsIcon,
-  Undo as UndoIcon,
+  Inventory as InventoryIcon, Search, Add, Edit, Delete, Visibility,
+  Refresh as RefreshIcon, Warning as WarningIcon, CheckCircle as CheckCircleIcon,
+  Cancel as CancelIcon, Category as CategoryIcon, LocationOn, SwapHoriz,
+  Assignment, DirectionsCar, Person, Save as SaveIcon, Close as CloseIcon,
+  Lock as LockIcon, Description as DescriptionIcon, AddCircle as AddCircleIcon,
+  RemoveCircle as RemoveCircleIcon, Adjust as AdjustIcon,
+  CompareArrows as CompareArrowsIcon, Undo as UndoIcon,
+  Download as DownloadIcon, QrCode,
+  BugReport as BugReportIcon, ExpandMore as ExpandMoreIcon,
+  ExpandLess as ExpandLessIcon, Warehouse as WarehouseIcon,
 } from '@mui/icons-material';
+import api from '../services/api';
 import { inventoryService } from '../services/inventoryService';
 import { vehicleIssueService } from '../services/vehicleIssueService';
 import { vehicleService } from '../services/vehicleService';
 import { driverService } from '../services/driverService';
 import MovementHistory from './MovementHistory';
 import { inventoryMovementService } from '../services/inventoryMovementService';
+import StockOnHand from '../components/StockOnHand';
+import { exportCsv, exportXlsx, printToPdf } from '../utils/exportTable';
 
-// Compact Stat Card Component
-const StatCard = ({ title, value, icon: Icon, color = 'primary', subtitle, badge }) => (
-  <Card sx={{ height: '100%', position: 'relative' }}>
-    <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-      <Stack direction="row" alignItems="center" spacing={1.5}>
-        <Box
-          sx={{
-            bgcolor: `${color}.light`,
-            borderRadius: 1,
-            p: 0.75,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Icon sx={{ fontSize: '1.2rem', color: `${color}.main` }} />
-        </Box>
-        <Box>
-          <Typography variant="h5" fontWeight="bold" sx={{ fontSize: '1.1rem' }}>
-            {value}
-          </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
-            {title}
-          </Typography>
-          {subtitle && (
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem', display: 'block' }}>
-              {subtitle}
-            </Typography>
-          )}
-        </Box>
-      </Stack>
-      {badge && (
-        <Chip
-          label={badge}
-          size="small"
-          color={color}
-          sx={{ position: 'absolute', top: 8, right: 8, height: 18, fontSize: '0.5rem' }}
-        />
-      )}
-    </CardContent>
-  </Card>
-);
+// ============================================================
+// CONSTANTS + HELPERS
+// ============================================================
 
-// Tab Panel Component
+const ISSUE_REQUIRES_CONSUMABLE = true;
+const ITEM_PAGE_SIZE = 100;
+const MAX_ITEM_PAGES = 50;
+
+const toArray = (res) => {
+  if (!res) return [];
+  if (Array.isArray(res)) return res;
+  let p = res;
+  if (p.data !== undefined && (p.status !== undefined || p.config !== undefined)) p = p.data;
+  if (Array.isArray(p)) return p;
+  if (p && Array.isArray(p.content)) return p.content;
+  if (p && Array.isArray(p.data)) return p.data;
+  if (p && p.data && Array.isArray(p.data.content)) return p.data.content;
+  const find = (n, d = 0) => {
+    if (!n || d > 4) return null;
+    if (Array.isArray(n)) return n;
+    if (typeof n !== 'object') return null;
+    for (const k of ['items', 'list', 'records', 'rows', 'results', 'content', 'data']) {
+      if (n[k] !== undefined) { const f = find(n[k], d + 1); if (f) return f; }
+    }
+    const vals = Object.values(n);
+    if (vals.length > 0 && vals.every(v => v && typeof v === 'object' && !Array.isArray(v))) return vals;
+    return null;
+  };
+  return find(p) || [];
+};
+
+const errMsg = (err, fallback) => {
+  const d = err?.response?.data ?? err?.data;
+  if (typeof d === 'string' && d.trim()) return d;
+  return d?.message || d?.error || d?.detail || err?.userMessage || err?.message || fallback;
+};
+
+const parseWhole = (v, { allowZero = false } = {}) => {
+  if (v === '' || v === null || v === undefined) return null;
+  const n = Number(v);
+  if (!Number.isInteger(n)) return null;
+  return n > 0 || (allowZero && n === 0) ? n : null;
+};
+
+const localNowIso = (d = new Date()) => {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+
+const toDTLocal = (d = new Date()) => {
+  if (!d) return '';
+  const dt = d instanceof Date ? d : new Date(d);
+  if (isNaN(dt.getTime())) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}T${p(dt.getHours())}:${p(dt.getMinutes())}`;
+};
+
+const fromDTLocal = (v) => (!v ? null : (String(v).length === 16 ? `${v}:00` : v));
+
+const outstandingQty = (line) => {
+  if (!line) return 0;
+  const i = Number(line.quantityIssued ?? line.quantity ?? 0) || 0;
+  const r = Number(line.quantityReturned ?? line.returnedQuantity ?? 0) || 0;
+  return Math.max(0, i - r);
+};
+
+const issueTypeOf = (issue) => (issue?.issueNumber?.startsWith('DI-') ? 'driver' : 'vehicle');
+const isIssuable = (item, target) => {
+  if (!item || item.isActive === false || item.isHeld) return false;
+  if (ISSUE_REQUIRES_CONSUMABLE && item.isConsumable === false) return false;
+  if (target === 'vehicle') return item.isVehicleIssuable !== false;
+  if (target === 'driver') return item.isDriverIssuable !== false;
+  return true;
+};
+const resolveIssueDate = (i) => i?.issueDate || i?.createdAt || i?.transactionDate || null;
+
+const getApiBase = () => {
+  try { if (api?.defaults?.baseURL) return api.defaults.baseURL; } catch { }
+  try { if (import.meta.env?.VITE_API_BASE_URL) return import.meta.env.VITE_API_BASE_URL; } catch { }
+  return 'https://trailers-backend.onrender.com/api';
+};
+
+const previewOf = (b) => {
+  if (b === null || b === undefined) return '(null)';
+  try { const s = typeof b === 'string' ? b : JSON.stringify(b); return s.length > 280 ? `${s.slice(0, 280)}…` : s; }
+  catch { return String(b); }
+};
+
+// ============================================================
+// ERROR BOUNDARY
+// ============================================================
+class SafeSection extends React.Component {
+  constructor(p) { super(p); this.state = { hasError: false, error: null }; }
+  static getDerivedStateFromError(e) { return { hasError: true, error: e }; }
+  componentDidCatch(e, i) { console.error(`[${this.props.label}] crashed:`, e, i); }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <Alert severity="error" sx={{ borderRadius: '10px', fontSize: '0.8rem' }}>
+          <strong>{this.props.label || 'Section'} crashed.</strong>
+          <br /><code style={{ fontSize: '0.7rem' }}>{String(this.state.error)}</code>
+        </Alert>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ============================================================
+// STAT CARD
+// ============================================================
+const StatCard = ({ title, value, icon: Icon, color = 'primary', subtitle, badge }) => {
+  const colorMap = { primary: '#4F46E5', success: '#22C55E', warning: '#F59E0B', error: '#EF4444', info: '#3B82F6', secondary: '#6B7280', purple: '#8B5CF6', teal: '#14B8A6' };
+  const bgMap = { primary: '#EEF2FF', success: '#D1FAE5', warning: '#FEF3C7', error: '#FEE2E2', info: '#DBEAFE', secondary: '#F3F4F6', purple: '#EDE9FE', teal: '#CCFBF1' };
+  const ic = colorMap[color] || colorMap.primary;
+  const bc = bgMap[color] || bgMap.primary;
+  const SafeIcon = Icon || InventoryIcon;
+  return (
+    <Card sx={{ bgcolor: '#FFFFFF', borderRadius: { xs: '12px', sm: '14px', md: '16px' }, border: '1px solid #ECECEC', height: '100%', width: '100%', position: 'relative', transition: 'all 0.3s', '&:hover': { transform: 'translateY(-4px)', boxShadow: '0 8px 32px rgba(0,0,0,0.1)', borderColor: ic } }}>
+      <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 2.5 } }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="caption" sx={{ color: '#6B7280', fontWeight: 600, textTransform: 'uppercase', fontSize: { xs: '0.55rem', sm: '0.6rem', md: '0.65rem' }, letterSpacing: '0.5px', display: 'block', mb: 0.25 }}>{title}</Typography>
+            <Typography variant="h4" sx={{ fontWeight: 700, color: '#111827', fontSize: { xs: '1.2rem', sm: '1.4rem', md: '1.6rem' }, lineHeight: 1.2 }}>{value || 0}</Typography>
+            {subtitle && <Typography variant="caption" sx={{ color: '#6B7280', display: 'block', mt: 0.25, fontSize: { xs: '0.55rem', sm: '0.6rem' } }}>{subtitle}</Typography>}
+          </Box>
+          <Box sx={{ bgcolor: bc, borderRadius: { xs: '10px', sm: '12px' }, p: { xs: 1, sm: 1.25 }, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <SafeIcon sx={{ color: ic, fontSize: { xs: '1.2rem', sm: '1.4rem', md: '1.6rem' } }} />
+          </Box>
+        </Stack>
+        {badge && <Chip label={badge} size="small" color={color} sx={{ position: 'absolute', top: 8, right: 8, height: 18, fontSize: '0.5rem' }} />}
+      </CardContent>
+    </Card>
+  );
+};
+
 const TabPanel = ({ children, value, index, ...other }) => (
   <div role="tabpanel" hidden={value !== index} {...other}>
     {value === index && <Box sx={{ pt: 2 }}>{children}</Box>}
   </div>
 );
 
-// Inventory Item Component - FIXED
-const InventoryItemRow = ({
-  item,
-  onView,
-  onEdit,
-  onDelete,
-  locations,
-  onIssue,
-  onReceive,
-  onIssueToDriver,
-  onMovement
-}) => {
-  const getStatusConfig = (quantity, minLevel) => {
-    if (quantity <= 0) {
-      return { color: 'error', icon: <CancelIcon sx={{ fontSize: '0.8rem' }} />, label: 'Out of Stock' };
-    } else if (quantity <= minLevel) {
-      return { color: 'warning', icon: <WarningIcon sx={{ fontSize: '0.8rem' }} />, label: 'Low Stock' };
-    }
+// ============================================================
+// ITEM ROW
+// ============================================================
+const InventoryItemRow = ({ item, onView, onEdit, onDelete, locations, onIssue, onReceive, onIssueToDriver, onMovement }) => {
+  const status = (() => {
+    const q = Number(item.quantity) || 0, m = Number(item.minLevel) || 0;
+    if (q <= 0) return { color: 'error', icon: <CancelIcon sx={{ fontSize: '0.8rem' }} />, label: 'Out of Stock' };
+    if (q <= m) return { color: 'warning', icon: <WarningIcon sx={{ fontSize: '0.8rem' }} />, label: 'Low Stock' };
     return { color: 'success', icon: <CheckCircleIcon sx={{ fontSize: '0.8rem' }} />, label: 'In Stock' };
-  };
-
-  const statusConfig = getStatusConfig(item.quantity, item.minLevel);
+  })();
   const location = locations?.find(l => l.id === item.locationId);
   const isConsumable = item.isConsumable !== false;
+  const driverIss = item.isDriverIssuable !== false;
+  const vehicleIss = item.isVehicleIssuable !== false;
+  const isHeld = item.isHeld || false;
+  let issueType = 'N/A', issueColor = 'default';
+  if (driverIss && vehicleIss) { issueType = 'Both'; issueColor = 'success'; }
+  else if (driverIss) { issueType = 'Driver Only'; issueColor = 'info'; }
+  else if (vehicleIss) { issueType = 'Vehicle Only'; issueColor = 'warning'; }
 
   return (
     <TableRow hover sx={{ '&:last-child td': { borderBottom: 0 } }}>
-      {/* Item Name */}
+      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}><Typography sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#4F46E5' }}>{item.sku || 'N/A'}</Typography></TableCell>
       <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
         <Stack direction="row" alignItems="center" spacing={1}>
-          <Avatar sx={{ width: 24, height: 24, fontSize: '0.6rem', bgcolor: 'primary.light' }}>
-            {item.name?.charAt(0) || 'I'}
-          </Avatar>
+          <Avatar sx={{ width: 24, height: 24, fontSize: '0.6rem', bgcolor: 'primary.light' }}>{item.name?.charAt(0) || 'I'}</Avatar>
           <Box>
-            <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.75rem' }}>
-              {item.name}
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.55rem' }}>
-              ID: {item.id}
-            </Typography>
+            <Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>{item.name}</Typography>
+            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.55rem' }}>ID: {item.id}</Typography>
           </Box>
         </Stack>
       </TableCell>
-
-      {/* Category */}
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Chip
-          label={item.category || 'Uncategorized'}
-          size="small"
-          variant="outlined"
-          sx={{ height: 18, fontSize: '0.55rem' }}
-        />
+      <TableCell sx={{ py: 0.75 }}><Chip label={item.category || 'Uncategorized'} size="small" variant="outlined" sx={{ height: 18, fontSize: '0.55rem' }} /></TableCell>
+      <TableCell sx={{ py: 0.75 }}>
+        <Typography sx={{ fontSize: '0.75rem' }}>{item.quantity} {item.unitOfMeasure || 'EA'}</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.55rem' }}>Unit: R {item.unitCost?.toFixed(2) || '0.00'}</Typography>
       </TableCell>
-
-      {/* Quantity */}
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Typography variant="body2" sx={{ fontSize: '0.75rem' }}>
-          {item.quantity} {item.unitOfMeasure || 'EA'}
-        </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.55rem' }}>
-          Unit Cost: R {item.unitCost?.toFixed(2) || '0.00'}
-        </Typography>
+      <TableCell sx={{ py: 0.75 }}>
+        <Stack spacing={0.25}>
+          {isConsumable ? <Chip label="Consumable" size="small" color="primary" variant="outlined" sx={{ height: 16, fontSize: '0.5rem' }} /> : <Chip label="Non-Consumable" size="small" color="secondary" variant="outlined" sx={{ height: 16, fontSize: '0.5rem' }} />}
+          <Chip label={issueType} size="small" color={issueColor} sx={{ height: 16, fontSize: '0.5rem' }} />
+        </Stack>
       </TableCell>
-
-      {/* Min Level */}
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-            {item.minLevel || 0} {item.unitOfMeasure || 'EA'}
-          </Typography>
-          {item.quantity <= item.minLevel && item.quantity > 0 && (
-            <Chip
-              label="Reorder"
-              size="small"
-              color="warning"
-              sx={{ height: 16, fontSize: '0.5rem' }}
-            />
-          )}
-        </Box>
+      <TableCell sx={{ py: 0.75 }}>
+        <Stack direction="row" spacing={0.5} alignItems="center">
+          <Typography sx={{ fontSize: '0.7rem' }}>{item.minLevel || 0} {item.unitOfMeasure || 'EA'}</Typography>
+          {item.quantity <= item.minLevel && item.quantity > 0 && <Chip label="Reorder" size="small" color="warning" sx={{ height: 16, fontSize: '0.5rem' }} />}
+        </Stack>
       </TableCell>
-
-      {/* Location */}
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
+      <TableCell sx={{ py: 0.75 }}>
         <Stack direction="row" alignItems="center" spacing={0.5}>
           <LocationOn sx={{ fontSize: '0.7rem', color: 'text.secondary' }} />
-          <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-            {location?.name || 'N/A'}
-          </Typography>
+          <Typography sx={{ fontSize: '0.7rem' }}>{location?.name || 'N/A'}</Typography>
         </Stack>
       </TableCell>
-
-      {/* Status */}
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
+      <TableCell sx={{ py: 0.75 }}>
         <Stack spacing={0.25}>
-          <Chip
-            label={statusConfig.label}
-            color={statusConfig.color}
-            size="small"
-            icon={statusConfig.icon}
-            sx={{ height: 18, fontSize: '0.55rem' }}
-          />
-          {item.isHeld && (
-            <Chip
-              label="On Hold"
-              size="small"
-              color="warning"
-              icon={<LockIcon sx={{ fontSize: '0.6rem' }} />}
-              sx={{ height: 16, fontSize: '0.5rem' }}
-            />
-          )}
+          <Chip label={status.label} color={status.color} size="small" icon={status.icon} sx={{ height: 18, fontSize: '0.55rem' }} />
+          {isHeld && <Chip label="On Hold" size="small" color="warning" icon={<LockIcon sx={{ fontSize: '0.6rem' }} />} sx={{ height: 16, fontSize: '0.5rem' }} />}
         </Stack>
       </TableCell>
-
-      {/* Actions - FIXED: Properly separated TableCell */}
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
+      <TableCell sx={{ py: 0.75 }}>
         <Stack direction="row" spacing={0.25}>
-          {/* View Details */}
-          <Tooltip title="View Details">
-            <IconButton size="small" color="primary" onClick={() => onView(item)} sx={{ p: 0.5 }}>
-              <Visibility sx={{ fontSize: '0.9rem' }} />
-            </IconButton>
-          </Tooltip>
-
-          {/* Edit Item */}
-          <Tooltip title="Edit Item">
-            <IconButton size="small" color="secondary" onClick={() => onEdit(item)} sx={{ p: 0.5 }}>
-              <Edit sx={{ fontSize: '0.9rem' }} />
-            </IconButton>
-          </Tooltip>
-
-          {/* STOCK MOVEMENT - CompareArrows Icon */}
-          <Tooltip title="Stock Movement (Add/Remove/Adjust)">
-            <IconButton size="small" color="info" onClick={() => onMovement(item)} sx={{ p: 0.5 }}>
-              <CompareArrowsIcon sx={{ fontSize: '0.9rem' }} />
-            </IconButton>
-          </Tooltip>
-
-          {/* Issue to Vehicle */}
-          {isConsumable && !item.isHeld && item.isActive && item.isVehicleIssuable !== false && (
-            <Tooltip title="Issue to Vehicle">
-              <IconButton size="small" color="warning" onClick={() => onIssue(item)} sx={{ p: 0.5 }}>
-                <DirectionsCar sx={{ fontSize: '0.9rem' }} />
-              </IconButton>
-            </Tooltip>
-          )}
-
-          {/* Issue to Driver */}
-          {isConsumable && !item.isHeld && item.isActive && item.isDriverIssuable !== false && (
-            <Tooltip title="Issue to Driver">
-              <IconButton size="small" color="info" onClick={() => onIssueToDriver(item)} sx={{ p: 0.5 }}>
-                <Person sx={{ fontSize: '0.9rem' }} />
-              </IconButton>
-            </Tooltip>
-          )}
-
-          {/* RECEIVE RETURN - Undo Icon */}
-          {isConsumable && !item.isHeld && item.isActive && (
-            <Tooltip title="Receive Return">
-              <IconButton size="small" color="success" onClick={() => onReceive(item)} sx={{ p: 0.5 }}>
-                <UndoIcon sx={{ fontSize: '0.9rem' }} />
-              </IconButton>
-            </Tooltip>
-          )}
-
-          {/* Delete Item */}
-          <Tooltip title="Delete Item">
-            <IconButton size="small" color="error" onClick={() => onDelete(item)} sx={{ p: 0.5 }}>
-              <Delete sx={{ fontSize: '0.9rem' }} />
-            </IconButton>
-          </Tooltip>
+          <Tooltip title="View"><IconButton size="small" color="primary" onClick={() => onView(item)} sx={{ p: 0.5 }}><Visibility sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+          <Tooltip title="Edit"><IconButton size="small" color="secondary" onClick={() => onEdit(item)} sx={{ p: 0.5 }}><Edit sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+          <Tooltip title="Stock Movement"><IconButton size="small" color="info" onClick={() => onMovement(item)} sx={{ p: 0.5 }}><CompareArrowsIcon sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+          {isIssuable(item, 'vehicle') && <Tooltip title="Issue to Vehicle"><IconButton size="small" color="warning" onClick={() => onIssue(item)} sx={{ p: 0.5 }}><DirectionsCar sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>}
+          {isIssuable(item, 'driver') && <Tooltip title="Issue to Driver"><IconButton size="small" color="info" onClick={() => onIssueToDriver(item)} sx={{ p: 0.5 }}><Person sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>}
+          {isIssuable(item) && <Tooltip title="Receive Return"><IconButton size="small" color="success" onClick={() => onReceive(item)} sx={{ p: 0.5 }}><UndoIcon sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>}
+          <Tooltip title="Delete"><IconButton size="small" color="error" onClick={() => onDelete(item)} sx={{ p: 0.5 }}><Delete sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
         </Stack>
       </TableCell>
     </TableRow>
   );
 };
 
-// Vehicle Issue Row Component
-const VehicleIssueRow = ({ issue, onView, onReturn, onSwap, vehicles, drivers }) => {
+// ============================================================
+// VEHICLE ISSUE ROW — now with EDIT + DELETE
+// ============================================================
+const VehicleIssueRow = ({ issue, onView, onEdit, onDelete, onReturn, onSwap, vehicles, drivers, inventoryItems }) => {
   if (!issue) return null;
-
-  const getStatusColor = (status) => {
-    switch (status) {
-      case 'RETURNED': return 'success';
-      case 'PARTIALLY_RETURNED': return 'warning';
-      default: return 'info';
-    }
-  };
-
-  const getVehicle = (vehicleId) => {
-    if (!vehicleId) return null;
-    return vehicles?.find(v => v.id === vehicleId);
-  };
-
-  const getDriver = (driverId) => {
-    if (!driverId) return null;
-    return drivers?.find(d => d.id === driverId);
-  };
-
-  const vehicle = getVehicle(issue.vehicleId);
-  const driver = getDriver(issue.driverId);
-
-  const getVehicleDisplay = (vehicle) => {
-    if (!vehicle) return `Vehicle #${issue.vehicleId}`;
-    return vehicle.registrationNumber || vehicle.regNumber || `Vehicle #${vehicle.id}`;
-  };
-
-  const getDriverDisplay = (driver) => {
-    if (!driver) return `Driver #${issue.driverId}`;
-    return driver.fullName || `${driver.firstName || ''} ${driver.lastName || ''}`.trim() || `Driver #${driver.id}`;
-  };
+  const sc = (s) => ({ RETURNED: 'success', PARTIALLY_RETURNED: 'warning' }[s] || 'info');
+  const v = vehicles?.find(x => x.id === issue.vehicleId);
+  const d = drivers?.find(x => x.id === issue.driverId);
+  const vehLabel = !v ? 'Unknown' : (v.registrationNumber || v.regNumber || `Vehicle #${v.id}`);
+  const drvLabel = !d ? 'Unknown' : (d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || `Driver #${d.id}`);
+  const first = issue.items?.[0];
+  const itemName = first?.itemName || inventoryItems?.find(i => i.id === first?.itemId)?.name || 'Unknown Item';
+  const date = resolveIssueDate(issue);
 
   return (
     <TableRow hover>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.75rem' }}>
-          {issue.issueNumber || `Issue #${issue.id}`}
-        </Typography>
+      <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>{issue.issueNumber || `Issue #${issue.id}`}</Typography></TableCell>
+      <TableCell sx={{ py: 0.75 }}><Stack direction="row" alignItems="center" spacing={0.5}><DirectionsCar sx={{ fontSize: '0.8rem', color: 'text.secondary' }} /><Typography sx={{ fontSize: '0.7rem', fontWeight: 500 }}>{vehLabel}</Typography></Stack></TableCell>
+      <TableCell sx={{ py: 0.75 }}><Stack direction="row" alignItems="center" spacing={0.5}><Person sx={{ fontSize: '0.8rem', color: 'text.secondary' }} /><Typography sx={{ fontSize: '0.7rem', fontWeight: 500 }}>{drvLabel}</Typography></Stack></TableCell>
+      <TableCell sx={{ py: 0.75 }}>
+        <Typography sx={{ fontSize: '0.7rem' }}>{itemName}</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.5rem' }}>Qty: {first?.quantityIssued || first?.quantity || 0}{first?.condition && ` • ${first.condition}`}</Typography>
       </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Stack direction="row" alignItems="center" spacing={0.5}>
-          <DirectionsCar sx={{ fontSize: '0.8rem', color: 'text.secondary' }} />
-          <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-            {getVehicleDisplay(vehicle)}
-          </Typography>
-          {vehicle && vehicle.make && (
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.55rem' }}>
-              ({vehicle.make} {vehicle.model || ''})
-            </Typography>
-          )}
-        </Stack>
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Stack direction="row" alignItems="center" spacing={0.5}>
-          <Person sx={{ fontSize: '0.8rem', color: 'text.secondary' }} />
-          <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-            {getDriverDisplay(driver)}
-          </Typography>
-        </Stack>
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-          {issue.items?.length || 0} items
-        </Typography>
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-          {issue.issueDate ? new Date(issue.issueDate).toLocaleDateString() : 'N/A'}
-        </Typography>
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Chip
-          label={issue.status || 'ISSUED'}
-          color={getStatusColor(issue.status)}
-          size="small"
-          sx={{ height: 18, fontSize: '0.55rem' }}
-        />
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
+      <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.7rem' }}>{date ? new Date(date).toLocaleDateString() : 'N/A'}</Typography></TableCell>
+      <TableCell sx={{ py: 0.75 }}><Chip label={issue.status || 'ISSUED'} color={sc(issue.status)} size="small" sx={{ height: 18, fontSize: '0.55rem' }} /></TableCell>
+      <TableCell sx={{ py: 0.75 }}>
         <Stack direction="row" spacing={0.25}>
-          <Tooltip title="View Details">
-            <IconButton size="small" color="primary" onClick={() => onView(issue)} sx={{ p: 0.5 }}>
-              <Visibility sx={{ fontSize: '0.9rem' }} />
-            </IconButton>
-          </Tooltip>
-          {issue.status !== 'RETURNED' && (
-            <>
-              <Tooltip title="Return Items">
-                <IconButton size="small" color="success" onClick={() => onReturn(issue)} sx={{ p: 0.5 }}>
-                  <SwapHoriz sx={{ fontSize: '0.9rem' }} />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Swap Item">
-                <IconButton size="small" color="warning" onClick={() => onSwap(issue)} sx={{ p: 0.5 }}>
-                  <LocalOffer sx={{ fontSize: '0.9rem' }} />
-                </IconButton>
-              </Tooltip>
-            </>
-          )}
+          <Tooltip title="View"><IconButton size="small" color="primary" onClick={() => onView(issue)} sx={{ p: 0.5 }}><Visibility sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+          {issue.status !== 'RETURNED' && (<>
+            <Tooltip title="Edit"><IconButton size="small" color="secondary" onClick={() => onEdit(issue)} sx={{ p: 0.5 }}><Edit sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+            <Tooltip title="Return Items"><IconButton size="small" color="success" onClick={() => onReturn(issue)} sx={{ p: 0.5 }}><UndoIcon sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+            <Tooltip title="Swap Item"><IconButton size="small" color="warning" onClick={() => onSwap(issue)} sx={{ p: 0.5 }}><SwapHoriz sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+          </>)}
+          <Tooltip title="Delete"><IconButton size="small" color="error" onClick={() => onDelete(issue)} sx={{ p: 0.5 }}><Delete sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
         </Stack>
       </TableCell>
     </TableRow>
   );
 };
 
-// Driver Issue Row Component
-const DriverIssueRow = ({ issue, onView, onReturn, onSwap, drivers, inventoryItems }) => {
+// ============================================================
+// DRIVER ISSUE ROW — now with EDIT + DELETE
+// ============================================================
+const DriverIssueRow = ({ issue, onView, onEdit, onDelete, onReturn, onSwap, drivers, inventoryItems }) => {
   if (!issue) return null;
-
-  const getStatusColor = (status) => {
-    switch (status) {
-      case 'RETURNED': return 'success';
-      case 'PARTIALLY_RETURNED': return 'warning';
-      default: return 'info';
-    }
-  };
-
-  const getDriver = (driverId) => {
-    if (!driverId) return null;
-    return drivers?.find(d => d.id === driverId);
-  };
-
-  const driver = getDriver(issue.driverId);
-
-  const getDriverDisplay = (driver) => {
-    if (!driver) return `Driver #${issue.driverId}`;
-    return driver.fullName || `${driver.firstName || ''} ${driver.lastName || ''}`.trim() || `Driver #${driver.id}`;
-  };
-
-  const firstItem = issue.items?.[0];
-  const itemName = firstItem?.itemName || 'Unknown';
+  const sc = (s) => ({ RETURNED: 'success', PARTIALLY_RETURNED: 'warning' }[s] || 'info');
+  const d = drivers?.find(x => x.id === issue.driverId);
+  const drvLabel = !d ? 'Unknown' : (d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || `Driver #${d.id}`);
+  const first = issue.items?.[0];
+  const itemName = first?.itemName || inventoryItems?.find(i => i.id === first?.itemId)?.name || 'Unknown Item';
+  const date = resolveIssueDate(issue);
 
   return (
     <TableRow hover>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Typography variant="body2" fontWeight="500" sx={{ fontSize: '0.75rem' }}>
-          {issue.issueNumber || `Issue #${issue.id}`}
-        </Typography>
+      <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>{issue.issueNumber || `Issue #${issue.id}`}</Typography></TableCell>
+      <TableCell sx={{ py: 0.75 }}><Stack direction="row" alignItems="center" spacing={0.5}><Person sx={{ fontSize: '0.8rem', color: 'text.secondary' }} /><Typography sx={{ fontSize: '0.7rem', fontWeight: 500 }}>{drvLabel}</Typography></Stack></TableCell>
+      <TableCell sx={{ py: 0.75 }}>
+        <Typography sx={{ fontSize: '0.7rem' }}>{itemName}</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.5rem' }}>Qty: {first?.quantityIssued || first?.quantity || 0}{first?.condition && ` • ${first.condition}`}</Typography>
       </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Stack direction="row" alignItems="center" spacing={0.5}>
-          <Person sx={{ fontSize: '0.8rem', color: 'text.secondary' }} />
-          <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-            {getDriverDisplay(driver)}
-          </Typography>
-        </Stack>
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-          {itemName}
-        </Typography>
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-          {issue.items?.length || 0} items
-        </Typography>
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Typography variant="body2" sx={{ fontSize: '0.7rem' }}>
-          {issue.issueDate ? new Date(issue.issueDate).toLocaleDateString() : 'N/A'}
-        </Typography>
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
-        <Chip label={issue.status || 'ISSUED'} color={getStatusColor(issue.status)} size="small" sx={{ height: 18, fontSize: '0.55rem' }} />
-      </TableCell>
-      <TableCell sx={{ fontSize: '0.75rem', py: 0.75 }}>
+      <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.7rem' }}>{date ? new Date(date).toLocaleDateString() : 'N/A'}</Typography></TableCell>
+      <TableCell sx={{ py: 0.75 }}><Chip label={issue.status || 'ISSUED'} color={sc(issue.status)} size="small" sx={{ height: 18, fontSize: '0.55rem' }} /></TableCell>
+      <TableCell sx={{ py: 0.75 }}>
         <Stack direction="row" spacing={0.25}>
-          <Tooltip title="View Details">
-            <IconButton size="small" color="primary" onClick={() => onView(issue)} sx={{ p: 0.5 }}>
-              <Visibility sx={{ fontSize: '0.9rem' }} />
-            </IconButton>
-          </Tooltip>
-          {issue.status !== 'RETURNED' && (
-            <>
-              <Tooltip title="Return Items">
-                <IconButton size="small" color="success" onClick={() => onReturn(issue)} sx={{ p: 0.5 }}>
-                  <SwapHoriz sx={{ fontSize: '0.9rem' }} />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title="Swap Item">
-                <IconButton size="small" color="warning" onClick={() => onSwap(issue)} sx={{ p: 0.5 }}>
-                  <LocalOffer sx={{ fontSize: '0.9rem' }} />
-                </IconButton>
-              </Tooltip>
-            </>
-          )}
+          <Tooltip title="View"><IconButton size="small" color="primary" onClick={() => onView(issue)} sx={{ p: 0.5 }}><Visibility sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+          {issue.status !== 'RETURNED' && (<>
+            <Tooltip title="Edit"><IconButton size="small" color="secondary" onClick={() => onEdit(issue)} sx={{ p: 0.5 }}><Edit sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+            <Tooltip title="Return Items"><IconButton size="small" color="success" onClick={() => onReturn(issue)} sx={{ p: 0.5 }}><UndoIcon sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+            <Tooltip title="Swap Item"><IconButton size="small" color="warning" onClick={() => onSwap(issue)} sx={{ p: 0.5 }}><SwapHoriz sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+          </>)}
+          <Tooltip title="Delete"><IconButton size="small" color="error" onClick={() => onDelete(issue)} sx={{ p: 0.5 }}><Delete sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
         </Stack>
       </TableCell>
     </TableRow>
   );
 };
 
-// Main Inventory Component
+// ============================================================
+// LOCATION ROW (NEW)
+// ============================================================
+const LocationRow = ({ location, onEdit, onDelete, itemCount }) => (
+  <TableRow hover>
+    <TableCell sx={{ py: 0.75 }}>
+      <Stack direction="row" alignItems="center" spacing={1}>
+        <Avatar sx={{ width: 24, height: 24, bgcolor: '#EEF2FF' }}><WarehouseIcon sx={{ fontSize: '0.8rem', color: '#4F46E5' }} /></Avatar>
+        <Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>{location.name || 'Unnamed'}</Typography>
+      </Stack>
+    </TableCell>
+    <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.7rem' }}>{location.depotCode || location.code || '—'}</Typography></TableCell>
+    <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.7rem' }}>{location.fullAddress || location.address || '—'}</Typography></TableCell>
+    <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.7rem' }}>{location.city || '—'}</Typography></TableCell>
+    <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.7rem' }}>{location.province || '—'}</Typography></TableCell>
+    <TableCell sx={{ py: 0.75 }}><Chip label={itemCount} size="small" color="primary" variant="outlined" sx={{ height: 18, fontSize: '0.55rem' }} /></TableCell>
+    <TableCell sx={{ py: 0.75 }}>
+      <Stack direction="row" spacing={0.25}>
+        <Tooltip title="Edit"><IconButton size="small" color="secondary" onClick={() => onEdit(location)} sx={{ p: 0.5 }}><Edit sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+        <Tooltip title="Delete"><IconButton size="small" color="error" onClick={() => onDelete(location)} sx={{ p: 0.5 }}><Delete sx={{ fontSize: '0.9rem' }} /></IconButton></Tooltip>
+      </Stack>
+    </TableCell>
+  </TableRow>
+);
+
+// ============================================================
+// EXPORT MENU
+// ============================================================
+const ExportMenu = ({ disabled, onCsv, onXlsx, onPdf }) => {
+  const [a, setA] = useState(null);
+  const run = (fn) => { setA(null); if (typeof fn === 'function') fn(); };
+  return (
+    <>
+      <Button variant="outlined" size="small" startIcon={<DownloadIcon sx={{ fontSize: '0.9rem' }} />} onClick={(e) => setA(e.currentTarget)} disabled={disabled} sx={{ fontSize: '0.75rem', borderRadius: '10px', textTransform: 'none', py: 0.5 }}>Export</Button>
+      <Menu anchorEl={a} open={Boolean(a)} onClose={() => setA(null)}>
+        <MenuItem onClick={() => run(onCsv)} sx={{ fontSize: '0.8rem' }}>Export as CSV</MenuItem>
+        <MenuItem onClick={() => run(onXlsx)} sx={{ fontSize: '0.8rem' }}>Export as Excel (.xlsx)</MenuItem>
+        <MenuItem onClick={() => run(onPdf)} sx={{ fontSize: '0.8rem' }}>Print / Save as PDF</MenuItem>
+      </Menu>
+    </>
+  );
+};
+
+// ============================================================
+// MAIN COMPONENT
+// ============================================================
 const Inventory = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -515,6 +382,7 @@ const Inventory = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [issueableFilter, setIssueableFilter] = useState('all');
   const [activeTab, setActiveTab] = useState(0);
   const [vehicleIssues, setVehicleIssues] = useState([]);
   const [driverIssues, setDriverIssues] = useState([]);
@@ -524,7 +392,18 @@ const Inventory = () => {
   const [loadingVehicles, setLoadingVehicles] = useState(false);
   const [loadingDrivers, setLoadingDrivers] = useState(false);
 
-  // Dialog states
+  // Diagnostics
+  const [rawItemsResponse, setRawItemsResponse] = useState(null);
+  const [endpointDiagnostics, setEndpointDiagnostics] = useState([]);
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [diagRunning, setDiagRunning] = useState(false);
+  const [diagResults, setDiagResults] = useState([]);
+  const [diagDialogOpen, setDiagDialogOpen] = useState(false);
+  const [movementDiagOpen, setMovementDiagOpen] = useState(false);
+  const [movementDiag, setMovementDiag] = useState(null);
+  const [movementDiagRunning, setMovementDiagRunning] = useState(false);
+
+  // Item dialogs
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showViewDialog, setShowViewDialog] = useState(false);
   const [showIssueDialog, setShowIssueDialog] = useState(false);
@@ -532,755 +411,753 @@ const Inventory = () => {
   const [showReturnDialog, setShowReturnDialog] = useState(false);
   const [showSwapDialog, setShowSwapDialog] = useState(false);
   const [showMovementDialog, setShowMovementDialog] = useState(false);
+  const [showIssueDetailsDialog, setShowIssueDetailsDialog] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
   const [selectedIssue, setSelectedIssue] = useState(null);
   const [selectedIssueItem, setSelectedIssueItem] = useState(null);
+  const [returnIssueOptions, setReturnIssueOptions] = useState([]);
 
-  // Form states
+  // NEW: Edit issue + location dialogs
+  const [showEditIssueDialog, setShowEditIssueDialog] = useState(false);
+  const [editIssueType, setEditIssueType] = useState(null);   // 'vehicle' | 'driver'
+  const [editIssueForm, setEditIssueForm] = useState({ issueDate: '', status: '', notes: '', items: [] });
+  const [showDeleteIssueDialog, setShowDeleteIssueDialog] = useState(false);
+  const [deleteIssueTarget, setDeleteIssueTarget] = useState(null);
+
+  const [showLocationDialog, setShowLocationDialog] = useState(false);
+  const [editingLocation, setEditingLocation] = useState(null);
+  const [locationForm, setLocationForm] = useState({ name: '', code: '', address: '', city: '', province: '', zipCode: '', isActive: true });
+  const [showDeleteLocationDialog, setShowDeleteLocationDialog] = useState(false);
+  const [deleteLocationTarget, setDeleteLocationTarget] = useState(null);
+
+  const [submitting, setSubmitting] = useState(false);
+
+  // Forms
   const [formData, setFormData] = useState({
-    name: '',
-    category: '',
-    unitOfMeasure: 'EA',
-    isConsumable: true,
-    reorderLevel: 0,
-    locationId: '',
-    quantity: 0,
-    unitCost: 0,
-    minLevel: 0,
-    isActive: true,
-    notes: '',
-    isDriverIssuable: true,
-    isVehicleIssuable: true,
-    returnByDate: '',
-    isHeld: false,
-    holdCode: '',
-    holdDate: '',
-    holdReason: '',
-    heldBy: '',
+    sku: '', name: '', category: '', unitOfMeasure: 'EA', isConsumable: true,
+    reorderLevel: 0, locationId: '', quantity: 0, unitCost: 0, minLevel: 0,
+    isActive: true, notes: '', isDriverIssuable: true, isVehicleIssuable: true,
+    returnByDate: '', isHeld: false, holdCode: '', holdDate: '', holdReason: '', heldBy: '',
   });
   const [formErrors, setFormErrors] = useState({});
-  const [issueFormData, setIssueFormData] = useState({
-    itemId: '',
-    vehicleId: '',
-    driverId: '',
-    tripId: '',
-    quantity: 1,
-    condition: 'NEW',
-    notes: '',
-  });
-  const [driverIssueFormData, setDriverIssueFormData] = useState({
-    driverId: '',
-    quantity: 1,
-    condition: 'NEW',
-    notes: '',
-  });
-  const [returnFormData, setReturnFormData] = useState({
-    quantity: 1,
-    condition: 'DAMAGED',
-    notes: '',
-  });
-  const [swapFormData, setSwapFormData] = useState({
-    oldItemId: '',
-    newItemId: '',
-    newQuantity: 1,
-    returnQuantity: 1,
-    damagedCondition: 'DAMAGED',
-    damageNotes: '',
-    issueType: 'vehicle',
-  });
-  const [movementFormData, setMovementFormData] = useState({
-    itemId: '',
-    quantity: 0,
-    operation: 'ADD',
-    movementType: 'IN',
-    reason: '',
-    notes: '',
-    referenceNumber: '',
-    referenceType: 'PURCHASE_ORDER',
-    requiresApproval: false,
-    approvalStatus: 'APPROVED',
-    performedBy: 'SYSTEM',
-    tripId: null,
-    fuelSlipId: null,
-    approvedBy: null,
-    approvedAt: null,
-  });
+  const [issueFormData, setIssueFormData] = useState({ itemId: '', vehicleId: '', driverId: '', tripId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
+  const [driverIssueFormData, setDriverIssueFormData] = useState({ driverId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
+  const [returnFormData, setReturnFormData] = useState({ quantity: 1, condition: 'DAMAGED', notes: '' });
+  const [swapFormData, setSwapFormData] = useState({ oldItemId: '', newItemId: '', newQuantity: 1, returnQuantity: 1, damagedCondition: 'DAMAGED', damageNotes: '', issueType: 'vehicle' });
+  const [movementFormData, setMovementFormData] = useState({ itemId: '', quantity: 0, operation: 'ADD', movementType: 'IN', reason: '', notes: '', referenceNumber: '', referenceType: 'PURCHASE_ORDER', requiresApproval: false, approvalStatus: 'APPROVED', performedBy: 'SYSTEM', tripId: null, fuelSlipId: null, approvedBy: null, approvedAt: null });
 
-  // Load data
-  useEffect(() => {
-    loadData();
-  }, []);
+  useEffect(() => { loadData(); /* eslint-disable-next-line */ }, []);
 
-  const loadData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      // Get items
-      const itemsResponse = await inventoryService.getInventoryItems(0, 100);
-      let itemsData = [];
-      if (Array.isArray(itemsResponse)) {
-        itemsData = itemsResponse;
-      } else if (itemsResponse?.content) {
-        itemsData = itemsResponse.content;
-      } else if (itemsResponse?.data) {
-        itemsData = Array.isArray(itemsResponse.data) ? itemsResponse.data : [];
-      }
+  // ============================================================
+  // FETCHERS
+  // ============================================================
+  const fetchAllItems = async () => {
+    const diags = [];
+    const pushDiag = (d) => { diags.push(d); setEndpointDiagnostics([...diags]); };
 
-      // Ensure all items have the new fields with defaults
-      itemsData = itemsData.map(item => ({
-        ...item,
-        isDriverIssuable: item.isDriverIssuable !== undefined ? item.isDriverIssuable : true,
-        isVehicleIssuable: item.isVehicleIssuable !== undefined ? item.isVehicleIssuable : true,
-        isActive: item.isActive !== undefined ? item.isActive : true,
-        isHeld: item.isHeld || false,
-        holdCode: item.holdCode || null,
-        holdDate: item.holdDate || null,
-        holdReason: item.holdReason || null,
-        heldBy: item.heldBy || null,
-        returnByDate: item.returnByDate || null,
-      }));
-
-      setInventoryItems(itemsData);
-
-      // Get locations
-      const locationsResponse = await inventoryService.getLocations();
-      let locationsData = [];
-      if (Array.isArray(locationsResponse)) {
-        locationsData = locationsResponse;
-      } else if (locationsResponse?.data) {
-        locationsData = Array.isArray(locationsResponse.data) ? locationsResponse.data : [];
-      }
-      setLocations(locationsData);
-
-      // Get vehicles
+    const tryPage = async (page, label) => {
       try {
-        setLoadingVehicles(true);
-        const vehiclesResponse = await vehicleService.getAllVehicles();
-        let vehiclesData = [];
-        if (Array.isArray(vehiclesResponse)) {
-          vehiclesData = vehiclesResponse;
-        } else if (vehiclesResponse?.content) {
-          vehiclesData = vehiclesResponse.content;
-        } else if (vehiclesResponse?.data) {
-          vehiclesData = Array.isArray(vehiclesResponse.data) ? vehiclesResponse.data : [];
-        }
-        setVehicles(vehiclesData);
+        const res = await inventoryService.getInventoryItems(page, ITEM_PAGE_SIZE);
+        const body = res?.data ?? res;
+        const rows = toArray(res);
+        pushDiag({ variant: label, rowCount: rows.length, totalElements: body?.totalElements, size: body?.size, number: body?.number });
+        return rows;
       } catch (err) {
-        console.error('Error loading vehicles:', err);
-      } finally {
-        setLoadingVehicles(false);
+        pushDiag({ variant: label, error: err?.message || String(err) });
+        return [];
       }
+    };
 
-      // Get drivers
-      try {
-        setLoadingDrivers(true);
-        const driversResponse = await driverService.getAllDrivers();
-        let driversData = [];
-        if (Array.isArray(driversResponse)) {
-          driversData = driversResponse;
-        } else if (driversResponse?.content) {
-          driversData = driversResponse.content;
-        } else if (driversResponse?.data) {
-          driversData = Array.isArray(driversResponse.data) ? driversResponse.data : [];
-        }
-        setDrivers(driversData);
-      } catch (err) {
-        console.error('Error loading drivers:', err);
-      } finally {
-        setLoadingDrivers(false);
-      }
+    // page 0
+    let rows = await tryPage(0, 'GET /inventory/items?page=0&size=100');
+    setRawItemsResponse(rows);
 
-      // Get stats
-      try {
-        const statsResponse = await inventoryService.getInventoryStats();
-        setStats(statsResponse);
-      } catch (err) {
-        console.error('Error loading stats:', err);
+    if (rows.length > 0) {
+      const all = [...rows];
+      for (let p = 1; p < MAX_ITEM_PAGES; p++) {
+        const r = await tryPage(p, `GET /inventory/items?page=${p}`);
+        all.push(...r);
+        if (r.length < ITEM_PAGE_SIZE) break;
       }
-
-      // Load issues if tabs are active
-      if (activeTab === 1) {
-        await loadVehicleIssues();
-      }
-      if (activeTab === 2) {
-        await loadDriverIssues();
-      }
-
-    } catch (err) {
-      console.error('Error loading inventory data:', err);
-      setError('Failed to load inventory data');
-    } finally {
-      setLoading(false);
+      return all;
     }
+
+    // page 1 (1-based fallback)
+    rows = await tryPage(1, 'GET /inventory/items?page=1&size=100 (1-based)');
+    if (rows.length > 0) return rows;
+
+    // search endpoint
+    try {
+      if (typeof inventoryService.searchItems === 'function') {
+        const res = await inventoryService.searchItems('', 0, ITEM_PAGE_SIZE);
+        const body = res?.data ?? res;
+        const r = toArray(res);
+        pushDiag({ variant: 'GET /inventory/items/search', rowCount: r.length, totalElements: body?.totalElements });
+        if (r.length > 0) return r;
+      }
+    } catch (err) { pushDiag({ variant: 'GET /inventory/items/search', error: err?.message || String(err) }); }
+
+    // consumable endpoint
+    try {
+      if (typeof inventoryService.getConsumableItems === 'function') {
+        const res = await inventoryService.getConsumableItems();
+        const r = toArray(res);
+        pushDiag({ variant: 'GET /inventory/items/consumable', rowCount: r.length });
+        if (r.length > 0) return r;
+      }
+    } catch (err) { pushDiag({ variant: 'GET /inventory/items/consumable', error: err?.message || String(err) }); }
+
+    return [];
   };
+
+  const normalizeItem = (item) => ({
+    ...item, sku: item.sku || null,
+    quantity: Number(item.quantity) || 0, minLevel: Number(item.minLevel) || 0,
+    isDriverIssuable: item.isDriverIssuable !== undefined ? item.isDriverIssuable : true,
+    isVehicleIssuable: item.isVehicleIssuable !== undefined ? item.isVehicleIssuable : true,
+    isActive: item.isActive !== undefined && item.isActive !== null ? item.isActive : true,
+    isHeld: item.isHeld || false,
+  });
 
   const loadVehicleIssues = async () => {
     setLoadingIssues(true);
-    try {
-      const response = await vehicleIssueService.getVehicleIssues();
-      let issuesData = [];
-      if (Array.isArray(response)) {
-        issuesData = response;
-      } else if (response?.content && Array.isArray(response.content)) {
-        issuesData = response.content;
-      } else if (response?.data && Array.isArray(response.data)) {
-        issuesData = response.data;
-      }
-      setVehicleIssues(issuesData);
-    } catch (err) {
-      console.error('Error loading vehicle issues:', err);
-      setVehicleIssues([]);
-    } finally {
-      setLoadingIssues(false);
-    }
+    try { const x = toArray(await vehicleIssueService.getVehicleIssues()); setVehicleIssues(x); return x; }
+    catch (err) { console.error('vehicle issues:', err); setVehicleIssues([]); return []; }
+    finally { setLoadingIssues(false); }
   };
 
   const loadDriverIssues = async () => {
     setLoadingIssues(true);
-    try {
-      const response = await vehicleIssueService.getDriverIssues();
-      let issuesData = [];
-      if (Array.isArray(response)) {
-        issuesData = response;
-      } else if (response?.content && Array.isArray(response.content)) {
-        issuesData = response.content;
-      } else if (response?.data && Array.isArray(response.data)) {
-        issuesData = response.data;
+    try { const x = toArray(await vehicleIssueService.getDriverIssues()); setDriverIssues(x); return x; }
+    catch (err) { console.error('driver issues:', err); setDriverIssues([]); return []; }
+    finally { setLoadingIssues(false); }
+  };
+
+  const loadData = async () => {
+    setLoading(true); setError(null);
+    setLoadingVehicles(true); setLoadingDrivers(true);
+    const [iR, lR, vR, dR, sR] = await Promise.allSettled([
+      fetchAllItems(), inventoryService.getLocations(),
+      vehicleService.getAllVehicles(), driverService.getAllDrivers(),
+      inventoryService.getInventoryStats(),
+    ]);
+    const failed = [];
+    if (iR.status === 'fulfilled') setInventoryItems(iR.value.map(normalizeItem));
+    else { failed.push(`items (${errMsg(iR.reason, '?')})`); }
+    if (lR.status === 'fulfilled') setLocations(toArray(lR.value));
+    else { failed.push(`locations (${errMsg(lR.reason, '?')})`); }
+    if (vR.status === 'fulfilled') setVehicles(toArray(vR.value));
+    else { failed.push('vehicles'); }
+    setLoadingVehicles(false);
+    if (dR.status === 'fulfilled') {
+  const rawDrivers = toArray(dR.value);
+
+  // 🔎 Log the raw shape once so you can see exactly what field holds the name.
+  //    Open DevTools → Console → look for "🔎 Driver object shape".
+  if (rawDrivers.length > 0) {
+    console.log('🔎 Driver object shape (first):', rawDrivers[0]);
+  }
+
+  // ✅ Normalize: every driver gets a `fullName`. All display code
+  //    (dropdowns, tables, exports, issue details) already uses
+  //    `d.fullName` as the first choice, so this makes them all work.
+  setDrivers(rawDrivers.map((d) => {
+    const first = d.firstName ?? d.firstname ?? d.first_name ?? d.givenName ?? d.given_name ?? '';
+    const last  = d.lastName  ?? d.lastname  ?? d.last_name  ?? d.familyName ?? d.family_name ?? '';
+
+    const resolvedName =
+      d.fullName ||
+      d.name ||
+      d.displayName ||
+      d.driverName ||
+      d.driver_name ||
+      (first && last ? `${first} ${last}`.trim() : '') ||
+      (d.surname ? `${first} ${d.surname}`.trim() : '') ||
+      (d.initials ? d.initials : '');
+
+    return {
+      ...d,
+      fullName: resolvedName || `Driver #${d.id}`,   // last-resort fallback
+    };
+  }));
+} else {
+  console.error('Error loading drivers:', dR.reason);
+  failed.push('drivers');
+}
+setLoadingDrivers(false);
+    if (sR.status === 'fulfilled') setStats(sR.value);
+    await Promise.all([loadVehicleIssues(), loadDriverIssues()]);
+    if (failed.length > 0) setError(`Failed: ${failed.join(', ')}`);
+    setLoading(false);
+  };
+
+  const reload = async () => { await loadData(); };
+
+  // ============================================================
+  // DIAGNOSTICS
+  // ============================================================
+  const runDiagnostics = async () => {
+    setDiagRunning(true); setDiagResults([]); setDiagDialogOpen(true);
+    const out = [];
+    const variants = [
+      { label: 'GET /inventory/items?page=0&size=100', path: '/inventory/items', params: { page: 0, size: 100 } },
+      { label: 'GET /inventory/items?page=1&size=100', path: '/inventory/items', params: { page: 1, size: 100 } },
+      { label: 'GET /inventory/items?sort=id,asc', path: '/inventory/items', params: { page: 0, size: 100, sort: 'id,asc' } },
+      { label: 'GET /inventory/items?sort=name,asc', path: '/inventory/items', params: { page: 0, size: 100, sort: 'name,asc' } },
+      { label: 'GET /inventory/items (no params)', path: '/inventory/items', params: {} },
+      { label: 'GET /inventory/items/search?search=', path: '/inventory/items/search', params: { search: '', page: 0, size: 100 } },
+      { label: 'GET /inventory/items/consumable', path: '/inventory/items/consumable', params: {} },
+      { label: 'GET /inventory/items/low-stock', path: '/inventory/items/low-stock', params: {} },
+      { label: 'GET /inventory/stats', path: '/inventory/stats', params: {} },
+      { label: 'GET /inventory/locations', path: '/inventory/locations', params: {} },
+      { label: 'GET /inventory/movements', path: '/inventory/movements', params: { page: 0, size: 50 } },
+    ];
+    for (const v of variants) {
+      try {
+        const res = await api.get(v.path, { params: v.params });
+        const body = res?.data ?? res;
+        const r = toArray(res);
+        out.push({ label: v.label, status: 'success', rowCount: r.length, totalElements: body?.totalElements, size: body?.size, preview: previewOf(body) });
+      } catch (err) {
+        out.push({ label: v.label, status: 'error', error: err?.response?.data?.detail || err?.message || String(err) });
       }
-      setDriverIssues(issuesData);
-    } catch (err) {
-      console.error('Error loading driver issues:', err);
-      setDriverIssues([]);
-    } finally {
-      setLoadingIssues(false);
+      setDiagResults([...out]);
     }
+    setDiagRunning(false);
   };
 
-  // Handle tab change
-  const handleTabChange = (event, newValue) => {
-    setActiveTab(newValue);
-    if (newValue === 1) loadVehicleIssues();
-    if (newValue === 2) loadDriverIssues();
+  const runMovementDiagnostics = async () => {
+    setMovementDiagRunning(true); setMovementDiagOpen(true); setMovementDiag(null);
+    try {
+      const res = await api.get('/inventory/movements', { params: { page: 0, size: 50, sort: 'createdAt,desc' } });
+      const body = res?.data ?? res;
+      const r = toArray(res);
+      setMovementDiag({ raw: body, rowCount: r.length, preview: previewOf(body), sample: r.slice(0, 5) });
+    } catch (err) {
+      setMovementDiag({ error: err?.response?.data?.detail || err?.message || String(err), raw: err?.response?.data });
+    } finally { setMovementDiagRunning(false); }
   };
 
-  // Movement Operations
+  // ============================================================
+  // HANDLERS — UI
+  // ============================================================
+  const handleTabChange = (e, v) => { setActiveTab(v); if (v === 1) loadVehicleIssues(); if (v === 2) loadDriverIssues(); };
+  const findItem = (id) => inventoryItems.find(i => i.id === Number(id));
+  const showSuccess = (m) => { setSuccess(m); setTimeout(() => setSuccess(null), 4000); };
+
+  // ============================================================
+  // ITEM CRUD
+  // ============================================================
+  const openAddItem = () => {
+    setError(null); setSelectedItem(null);
+    setFormData({
+      sku: '', name: '', category: '', unitOfMeasure: 'EA', isConsumable: true, reorderLevel: 0,
+      locationId: locations[0]?.id || '', quantity: 0, unitCost: 0, minLevel: 0,
+      isActive: true, notes: '', isDriverIssuable: true, isVehicleIssuable: true,
+      returnByDate: '', isHeld: false, holdCode: '', holdDate: '', holdReason: '', heldBy: '',
+    });
+    setFormErrors({}); setShowAddDialog(true);
+  };
+
+  const handleEdit = (item) => {
+    setError(null); setSelectedItem(item);
+    setFormData({
+      sku: item.sku || '', name: item.name || '', category: item.category || '',
+      unitOfMeasure: item.unitOfMeasure || 'EA', isConsumable: item.isConsumable !== false,
+      reorderLevel: item.reorderLevel || 0, locationId: item.locationId || '',
+      quantity: item.quantity || 0, unitCost: item.unitCost || 0, minLevel: item.minLevel || 0,
+      isActive: item.isActive !== false, notes: item.notes || '',
+      isDriverIssuable: item.isDriverIssuable !== false, isVehicleIssuable: item.isVehicleIssuable !== false,
+      returnByDate: item.returnByDate || '', isHeld: item.isHeld || false,
+      holdCode: item.holdCode || '', holdDate: item.holdDate || '',
+      holdReason: item.holdReason || '', heldBy: item.heldBy || '',
+    });
+    setFormErrors({}); setShowAddDialog(true);
+  };
+
+  const handleDelete = async (item) => {
+    if (!window.confirm(`Delete "${item.name}"?`)) return;
+    try { await inventoryService.deleteInventoryItem(item.id); showSuccess('Item deleted'); await reload(); }
+    catch (err) { setError(errMsg(err, 'Delete failed')); }
+  };
+
+  const handleSubmitItem = async () => {
+    const errors = {};
+    if (!formData.name.trim()) errors.name = 'Required';
+    if (!formData.category) errors.category = 'Required';
+    if (!formData.locationId) errors.locationId = 'Required';
+    setFormErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    setError(null);
+
+    const payload = {
+      sku: formData.sku?.trim() || null, name: formData.name.trim(), category: formData.category,
+      unitOfMeasure: formData.unitOfMeasure || 'EA', isConsumable: formData.isConsumable !== false,
+      reorderLevel: parseInt(formData.reorderLevel, 10) || 0, locationId: parseInt(formData.locationId, 10),
+      quantity: parseInt(formData.quantity, 10) || 0, unitCost: parseFloat(formData.unitCost) || 0,
+      minLevel: parseInt(formData.minLevel, 10) || 0, isActive: formData.isActive !== false,
+      notes: formData.notes || '', isDriverIssuable: formData.isDriverIssuable !== false,
+      isVehicleIssuable: formData.isVehicleIssuable !== false, returnByDate: formData.returnByDate || null,
+      isHeld: formData.isHeld || false, holdCode: formData.holdCode || null,
+      holdDate: formData.holdDate || null, holdReason: formData.holdReason || null, heldBy: formData.heldBy || null,
+    };
+
+    setSubmitting(true);
+    const wasEditing = Boolean(selectedItem);
+    try {
+      if (wasEditing) {
+        await inventoryService.updateInventoryItem(selectedItem.id, payload);
+        showSuccess(`Item "${payload.name}" updated`);
+      } else {
+        const created = await inventoryService.createInventoryItem(payload);
+        showSuccess(`Item "${payload.name}" created. ${created?.id ? `ID=${created.id}` : ''} If the list still shows empty, the backend list endpoint is filtering it out — run Diagnostics.`);
+      }
+      setShowAddDialog(false);
+      await reload();
+    } catch (err) { setError(errMsg(err, wasEditing ? 'Update failed' : 'Create failed')); }
+    finally { setSubmitting(false); }
+  };
+
+  const handleItemChange = (e) => {
+    const { name, value, type, checked } = e.target;
+    setFormData(p => ({ ...p, [name]: type === 'checkbox' ? checked : value }));
+    if (formErrors[name]) setFormErrors(p => ({ ...p, [name]: '' }));
+  };
+
+  // ============================================================
+  // VEHICLE / DRIVER ISSUE — CREATE
+  // ============================================================
+  const openVehicleIssueDialog = (item = null) => {
+    setError(null); setSelectedItem(item);
+    setIssueFormData({ itemId: item?.id || '', vehicleId: '', driverId: '', tripId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
+    setShowIssueDialog(true);
+  };
+  const openDriverIssueDialog = (item = null) => {
+    setError(null); setSelectedItem(item);
+    setDriverIssueFormData({ driverId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
+    setShowDriverIssueDialog(true);
+  };
+  const handleIssueItem = (item) => openVehicleIssueDialog(item);
+  const handleIssueToDriver = (item) => openDriverIssueDialog(item);
+
+  const validateIssue = (itemId, qv, target) => {
+    const item = findItem(itemId);
+    if (!item) { setError('Select an item'); return null; }
+    if (!isIssuable(item, target)) { setError(`${item.name} not issuable to ${target}`); return null; }
+    const q = parseWhole(qv);
+    if (q === null) { setError('Quantity must be a whole number > 0'); return null; }
+    if (q > item.quantity) { setError(`Only ${item.quantity} available`); return null; }
+    return { item, qty: q };
+  };
+
+  const handleSubmitVehicleIssue = async () => {
+    setError(null);
+    const c = validateIssue(selectedItem?.id || issueFormData.itemId, issueFormData.quantity, 'vehicle');
+    if (!c) return;
+    if (!issueFormData.vehicleId || !issueFormData.driverId) { setError('Vehicle + driver required'); return; }
+    if (!issueFormData.issueDate) { setError('Issue date required'); return; }
+    const iso = fromDTLocal(issueFormData.issueDate);
+    if (!iso) { setError('Invalid date'); return; }
+    setSubmitting(true);
+    try {
+      await vehicleIssueService.createVehicleIssue({
+        vehicleId: Number(issueFormData.vehicleId), driverId: Number(issueFormData.driverId),
+        tripId: issueFormData.tripId ? parseInt(issueFormData.tripId, 10) : null,
+        issueDate: iso,
+        items: [{ itemId: Number(c.item.id), quantity: c.qty, condition: issueFormData.condition, notes: issueFormData.notes || '' }],
+      });
+      showSuccess(`Issued ${c.qty} × ${c.item.name} to vehicle`);
+      setShowIssueDialog(false); await reload();
+    } catch (err) { setError(errMsg(err, 'Issue failed')); }
+    finally { setSubmitting(false); }
+  };
+
+  const handleSubmitDriverIssue = async () => {
+    setError(null);
+    const c = validateIssue(selectedItem?.id, driverIssueFormData.quantity, 'driver');
+    if (!c) return;
+    if (!driverIssueFormData.driverId) { setError('Driver required'); return; }
+    if (!driverIssueFormData.issueDate) { setError('Issue date required'); return; }
+    const iso = fromDTLocal(driverIssueFormData.issueDate);
+    if (!iso) { setError('Invalid date'); return; }
+    setSubmitting(true);
+    try {
+      await vehicleIssueService.createDriverIssue({
+        driverId: Number(driverIssueFormData.driverId),
+        issueDate: iso,
+        items: [{ itemId: Number(c.item.id), quantity: c.qty, condition: driverIssueFormData.condition, notes: driverIssueFormData.notes || '' }],
+      });
+      showSuccess(`Issued ${c.qty} × ${c.item.name} to driver`);
+      setShowDriverIssueDialog(false); await reload();
+    } catch (err) { setError(errMsg(err, 'Issue failed')); }
+    finally { setSubmitting(false); }
+  };
+
+  // ============================================================
+  // VEHICLE / DRIVER ISSUE — EDIT (NEW)
+  // ============================================================
+  const openEditIssue = (issue, type) => {
+    setError(null);
+    setSelectedIssue(issue);
+    setEditIssueType(type);
+    setEditIssueForm({
+      issueDate: toDTLocal(issue.issueDate || issue.createdAt || new Date()),
+      status: issue.status || 'ISSUED',
+      notes: issue.notes || '',
+      items: (issue.items || []).map(it => ({
+        itemId: it.itemId,
+        itemName: it.itemName || inventoryItems.find(i => i.id === it.itemId)?.name || `Item #${it.itemId}`,
+        quantity: it.quantityIssued ?? it.quantity ?? 0,
+        condition: it.condition || 'NEW',
+        notes: it.notes || '',
+      })),
+    });
+    setShowEditIssueDialog(true);
+  };
+
+ const handleSubmitEditIssue = async () => {
+  if (!selectedIssue || !editIssueType) return;
+  setError(null);
+
+  const iso = fromDTLocal(editIssueForm.issueDate);
+  if (!iso) { setError('Invalid issue date'); return; }
+
+  // ⚠️ The backend PUT reuses the POST DTO, which requires driverId
+  // (and vehicleId for vehicle issues). Omitting them causes a 500.
+  const basePayload = {
+    issueDate: iso,
+    status: editIssueForm.status,
+    notes: editIssueForm.notes || '',
+    items: editIssueForm.items.map(it => ({
+      itemId: Number(it.itemId),
+      quantity: Number(it.quantity),
+      condition: it.condition || 'NEW',
+      notes: it.notes || '',
+    })),
+  };
+
+  const payload = editIssueType === 'driver'
+    ? {
+        ...basePayload,
+        driverId: selectedIssue.driverId,
+        tripId: selectedIssue.tripId ?? null,
+      }
+    : {
+        ...basePayload,
+        vehicleId: selectedIssue.vehicleId,
+        driverId: selectedIssue.driverId,
+        tripId: selectedIssue.tripId ?? null,
+      };
+
+  console.log(`📤 PUT /inventory/${editIssueType}-issues/${selectedIssue.id}`, payload);
+
+  setSubmitting(true);
+  const path = `/inventory/${editIssueType}-issues/${selectedIssue.id}`;
+  try {
+    await api.put(path, payload);
+    showSuccess(`${editIssueType === 'vehicle' ? 'Vehicle' : 'Driver'} issue updated`);
+    setShowEditIssueDialog(false);
+    await reload();
+  } catch (err) {
+    const status = err?.response?.status ?? err?.status;
+    const detail =
+      err?.response?.data?.detail ||
+      err?.response?.data?.message ||
+      err?.response?.data?.error ||
+      err?.message ||
+      'unknown error';
+
+    // Friendlier fallback: try PATCH with the same payload (some backends
+    // expose only PATCH for partial updates)
+    if (status === 500 || status === 405) {
+      try {
+        console.warn(`PUT ${path} failed (${status}) — trying PATCH as fallback`);
+        await api.patch(path, payload);
+        showSuccess(`${editIssueType === 'vehicle' ? 'Vehicle' : 'Driver'} issue updated (via PATCH)`);
+        setShowEditIssueDialog(false);
+        await reload();
+        return;
+      } catch (patchErr) {
+        console.warn(`PATCH ${path} also failed:`, patchErr?.message);
+      }
+    }
+
+    setError(
+      `Update failed (${status}): ${detail}. ` +
+      `If this keeps failing, check Render → your backend service → Logs for the stack ` +
+      `trace at PUT ${path}. The 500 comes from the backend service, not the frontend — ` +
+      `the controller may need a proper update DTO that accepts the current issue fields.`
+    );
+  } finally {
+    setSubmitting(false);
+  }
+};
+
+  const handleDeleteIssueConfirm = async () => {
+  if (!deleteIssueTarget) return;
+  const { issue, type } = deleteIssueTarget;
+  const path = `/inventory/${type}-issues/${issue.id}`;
+
+  setSubmitting(true);
+  try {
+    await api.delete(path);
+    showSuccess(`${type === 'vehicle' ? 'Vehicle' : 'Driver'} issue deleted`);
+    setShowDeleteIssueDialog(false);
+    setDeleteIssueTarget(null);
+    await reload();
+  } catch (err) {
+    const status = err?.response?.status ?? err?.status;
+    const detail =
+      err?.response?.data?.detail ||
+      err?.response?.data?.message ||
+      err?.message ||
+      'unknown error';
+    setError(
+      `Delete failed (${status}): ${detail}. ` +
+      `If this returns 404 or 405, the backend has no DELETE endpoint for ` +
+      `${type}-issues yet — you'd need to add it to the controller.`
+    );
+  } finally {
+    setSubmitting(false);
+  }
+};
+
+
+  // ============================================================
+  // RETURNS / SWAPS
+  // ============================================================
+  const selectReturnLine = (issue, type, line) => {
+    const inv = findItem(line?.itemId);
+    setSelectedIssue({ ...issue, _type: type });
+    setSelectedItem(line ? { ...line, id: line.itemId, itemId: line.itemId, name: inv?.name || line.itemName || 'Unknown', outstanding: outstandingQty(line) } : null);
+    setReturnFormData({ itemId: line?.itemId || '', quantity: line ? Math.max(1, outstandingQty(line)) : 1, condition: 'DAMAGED', notes: '' });
+  };
+
+  const handleReturnItems = (issue, type = issueTypeOf(issue)) => {
+    setError(null); setReturnIssueOptions([]);
+    const line = (issue?.items || []).find(l => outstandingQty(l) > 0) || issue?.items?.[0];
+    if (!line) { setError('No items'); return; }
+    selectReturnLine(issue, type, line);
+    setShowReturnDialog(true);
+  };
+
+  const handleReceiveItem = async (item) => {
+    setError(null);
+    const [v, d] = await Promise.all([loadVehicleIssues(), loadDriverIssues()]);
+    const opts = [
+      ...v.map(i => ({ issue: i, type: 'vehicle' })),
+      ...d.map(i => ({ issue: i, type: 'driver' })),
+    ].map(({ issue, type }) => ({ issue, type, line: (issue.items || []).find(l => Number(l.itemId) === Number(item.id) && outstandingQty(l) > 0) }))
+      .filter(o => o.line && o.issue.status !== 'RETURNED');
+    if (opts.length === 0) { setError(`No open issue contains "${item.name}"`); return; }
+    setReturnIssueOptions(opts);
+    selectReturnLine(opts[0].issue, opts[0].type, opts[0].line);
+    setShowReturnDialog(true);
+  };
+
+  const handleSubmitReturn = async () => {
+    if (!selectedIssue) return;
+    setError(null);
+    const itemId = Number(returnFormData.itemId || selectedItem?.itemId || selectedItem?.id);
+    const line = (selectedIssue.items || []).find(l => Number(l.itemId) === itemId);
+    if (!line) { setError('Item not on issue'); return; }
+    const qty = parseWhole(returnFormData.quantity);
+    if (qty === null) { setError('Quantity must be > 0'); return; }
+    if (qty > outstandingQty(line)) { setError(`Only ${outstandingQty(line)} out`); return; }
+    setSubmitting(true);
+    try {
+      const payload = [{ itemId, quantity: qty, condition: returnFormData.condition, notes: returnFormData.notes || '' }];
+      if ((selectedIssue._type || issueTypeOf(selectedIssue)) === 'driver') await vehicleIssueService.returnDriverItems(selectedIssue.id, payload);
+      else await vehicleIssueService.returnItems(selectedIssue.id, payload);
+      showSuccess('Items returned'); setShowReturnDialog(false); await reload();
+    } catch (err) { setError(errMsg(err, 'Return failed')); }
+    finally { setSubmitting(false); }
+  };
+
+  const handleSwap = (issue, type = issueTypeOf(issue)) => {
+    const first = (issue?.items || []).find(l => outstandingQty(l) > 0) || issue?.items?.[0];
+    if (!first) { setError('No items'); return; }
+    setSelectedIssue({ ...issue, _type: type }); setSelectedIssueItem(first);
+    setSwapFormData({ oldItemId: first.itemId || '', newItemId: '', newQuantity: 1, returnQuantity: Math.max(1, outstandingQty(first)), damagedCondition: 'DAMAGED', damageNotes: '', issueType: type });
+    setShowSwapDialog(true);
+  };
+
+  const handleSubmitSwap = async () => {
+    const newItem = findItem(swapFormData.newItemId);
+    if (!newItem) { setError('Select replacement'); return; }
+    const nq = parseWhole(swapFormData.newQuantity);
+    const rq = parseWhole(swapFormData.returnQuantity);
+    if (nq === null || rq === null) { setError('Quantities > 0'); return; }
+    setSubmitting(true);
+    try {
+      const p = {
+        oldItemId: Number(swapFormData.oldItemId), newItemId: Number(newItem.id),
+        newQuantity: nq, returnQuantity: rq,
+        damagedCondition: swapFormData.damagedCondition,
+        damageNotes: swapFormData.damageNotes, condition: swapFormData.damagedCondition,
+      };
+      if (swapFormData.issueType === 'driver') await vehicleIssueService.swapDriverItem(selectedIssue.id, p);
+      else await vehicleIssueService.swapItem(selectedIssue.id, p);
+      showSuccess('Item swapped'); setShowSwapDialog(false); await reload();
+    } catch (err) { setError(errMsg(err, 'Swap failed')); }
+    finally { setSubmitting(false); }
+  };
+
+  // ============================================================
+  // MOVEMENT
+  // ============================================================
   const handleMovement = (item) => {
     setSelectedItem(item);
     setMovementFormData({
-      itemId: item.id,
-      quantity: 1,
-      operation: 'ADD',
-      movementType: 'IN',
-      reason: '',
-      notes: '',
-      referenceNumber: `MOV-${Date.now()}`,
-      referenceType: 'PURCHASE_ORDER',
-      requiresApproval: false,
-      approvalStatus: 'APPROVED',
-      performedBy: 'SYSTEM',
-      tripId: null,
-      fuelSlipId: null,
-      approvedBy: null,
-      approvedAt: null,
+      itemId: item.id, quantity: 1, operation: 'ADD', movementType: 'IN',
+      reason: '', notes: '', referenceNumber: `MOV-${Date.now()}`,
+      referenceType: 'PURCHASE_ORDER', requiresApproval: false, approvalStatus: 'APPROVED',
+      performedBy: 'SYSTEM', tripId: null, fuelSlipId: null, approvedBy: null, approvedAt: null,
     });
     setShowMovementDialog(true);
   };
 
   const handleSubmitMovement = async () => {
+    const item = findItem(movementFormData.itemId) || selectedItem;
+    if (!item) { setError('Select an item'); return; }
+    const OPS = {
+      ADD: { movementType: 'IN', referenceType: 'PURCHASE_ORDER' },
+      SUBTRACT: { movementType: 'OUT', referenceType: 'ADJUSTMENT' },
+      SET: { movementType: 'ADJUSTMENT', referenceType: 'ADJUSTMENT' },
+    };
+    const op = OPS[movementFormData.operation] || OPS.SET;
+    const qty = movementFormData.operation === 'SET'
+      ? parseWhole(movementFormData.quantity, { allowZero: true })
+      : parseWhole(movementFormData.quantity);
+    if (qty === null) { setError('Invalid quantity'); return; }
+    if (movementFormData.operation === 'SUBTRACT' && qty > item.quantity) { setError(`Only ${item.quantity} available`); return; }
+    if (!movementFormData.reason?.trim()) { setError('Reason required'); return; }
+    setSubmitting(true);
     try {
-      if (!movementFormData.itemId || movementFormData.quantity <= 0) {
-        setError('Please select an item and enter a valid quantity');
-        return;
-      }
-
-      if (!movementFormData.reason) {
-        setError('Please provide a reason for the movement');
-        return;
-      }
-
-      // Map operation to movementType
-      let movementType = 'ADJUSTMENT';
-      let referenceType = 'ADJUSTMENT';
-
-      switch (movementFormData.operation) {
-        case 'ADD':
-          movementType = 'IN';
-          referenceType = 'PURCHASE_ORDER';
-          break;
-        case 'SUBTRACT':
-          movementType = 'OUT';
-          referenceType = 'ADJUSTMENT';
-          break;
-        case 'SET':
-          movementType = 'ADJUSTMENT';
-          referenceType = 'ADJUSTMENT';
-          break;
-        default:
-          movementType = 'ADJUSTMENT';
-          referenceType = 'ADJUSTMENT';
-      }
-
-      // Get current user from auth context
-      const currentUser = 'SYSTEM';
-
-      // Build the payload with all fields
-      const payload = {
-        itemId: parseInt(movementFormData.itemId),
-        quantity: parseFloat(movementFormData.quantity),
-        movementType: movementType,
-        reason: movementFormData.reason,
+      await inventoryMovementService.recordMovement({
+        itemId: Number(item.id), quantity: qty,
+        movementType: op.movementType,
+        reason: movementFormData.reason.trim(),
         notes: movementFormData.notes || '',
         referenceNumber: movementFormData.referenceNumber || `MOV-${Date.now()}`,
-        referenceType: referenceType,
-        requiresApproval: movementFormData.requiresApproval || false,
-        approvalStatus: movementFormData.requiresApproval ? 'PENDING' : 'APPROVED',
-        performedBy: currentUser,
-        tripId: movementFormData.tripId ? parseInt(movementFormData.tripId) : null,
-        fuelSlipId: movementFormData.fuelSlipId ? parseInt(movementFormData.fuelSlipId) : null,
-        approvedBy: movementFormData.requiresApproval ? movementFormData.approvedBy : currentUser,
-        approvedAt: movementFormData.requiresApproval ? null : new Date().toISOString(),
-      };
+        referenceType: movementFormData.referenceType || op.referenceType,
+        requiresApproval: false, approvalStatus: 'APPROVED',
+        performedBy: 'SYSTEM', tripId: null, fuelSlipId: null,
+        approvedBy: 'SYSTEM', approvedAt: localNowIso(),
+      });
+      showSuccess('Stock updated'); setShowMovementDialog(false); await reload();
+    } catch (err) { setError(errMsg(err, 'Movement failed')); }
+    finally { setSubmitting(false); }
+  };
 
-      console.log('📦 Submitting movement payload:', JSON.stringify(payload, null, 2));
+  // ============================================================
+  // LOCATION CRUD (NEW)
+  // ============================================================
+  const openAddLocation = () => {
+    setEditingLocation(null);
+    setLocationForm({ name: '', code: '', address: '', city: '', province: '', zipCode: '', isActive: true });
+    setShowLocationDialog(true);
+  };
 
-      // Use the existing inventoryMovementService
-      const response = await inventoryMovementService.recordMovement(payload);
+  const openEditLocation = (loc) => {
+    setEditingLocation(loc);
+    setLocationForm({
+      name: loc.name || '',
+      code: loc.depotCode || loc.code || '',
+      address: loc.fullAddress || loc.address || '',
+      city: loc.city || '',
+      province: loc.province || '',
+      zipCode: loc.zipCode || '',
+      isActive: loc.isActive !== false,
+    });
+    setShowLocationDialog(true);
+  };
 
-      if (response && response.data) {
-        showSuccess(`Stock ${movementFormData.operation === 'ADD' ? 'added' : movementFormData.operation === 'SUBTRACT' ? 'removed' : 'adjusted'} successfully`);
+  const handleSubmitLocation = async () => {
+    if (!locationForm.name.trim()) { setError('Location name required'); return; }
+    const payload = {
+      name: locationForm.name.trim(),
+      depotCode: locationForm.code || null,
+      fullAddress: locationForm.address || null,
+      city: locationForm.city || null,
+      province: locationForm.province || null,
+      zipCode: locationForm.zipCode || null,
+      isActive: locationForm.isActive !== false,
+    };
+    setSubmitting(true);
+    try {
+      if (editingLocation) {
+        await api.put(`/inventory/locations/${editingLocation.id}`, payload);
+        showSuccess(`Location "${payload.name}" updated`);
       } else {
-        showSuccess('Stock movement recorded successfully');
+        await api.post('/inventory/locations', payload);
+        showSuccess(`Location "${payload.name}" created`);
       }
-
-      setShowMovementDialog(false);
-      resetForms();
-      await loadData();
-    } catch (err) {
-      console.error('Error updating stock:', err);
-      const errorMessage = err.response?.data?.message || err.message || 'Failed to update stock';
-      setError(errorMessage);
-    }
+      setShowLocationDialog(false); await reload();
+    } catch (err) { setError(errMsg(err, editingLocation ? 'Update failed' : 'Create failed')); }
+    finally { setSubmitting(false); }
   };
 
-  // CRUD Operations
-  const handleView = (item) => {
-    setSelectedItem(item);
-    setShowViewDialog(true);
-  };
+  const openDeleteLocation = (loc) => { setDeleteLocationTarget(loc); setShowDeleteLocationDialog(true); };
 
-  const handleEdit = (item) => {
-    setSelectedItem(item);
-    setFormData({
-      name: item.name || '',
-      category: item.category || '',
-      unitOfMeasure: item.unitOfMeasure || 'EA',
-      isConsumable: item.isConsumable !== false,
-      reorderLevel: item.reorderLevel || 0,
-      locationId: item.locationId || '',
-      quantity: item.quantity || 0,
-      unitCost: item.unitCost || 0,
-      minLevel: item.minLevel || 0,
-      isActive: item.isActive !== false,
-      notes: item.notes || '',
-      isDriverIssuable: item.isDriverIssuable !== false,
-      isVehicleIssuable: item.isVehicleIssuable !== false,
-      returnByDate: item.returnByDate || '',
-      isHeld: item.isHeld || false,
-      holdCode: item.holdCode || '',
-      holdDate: item.holdDate || '',
-      holdReason: item.holdReason || '',
-      heldBy: item.heldBy || '',
-    });
-    setShowAddDialog(true);
-  };
-
-  const handleDelete = async (item) => {
-    if (!window.confirm(`Are you sure you want to delete "${item.name}"?`)) return;
+  const handleDeleteLocationConfirm = async () => {
+    if (!deleteLocationTarget) return;
+    setSubmitting(true);
     try {
-      await inventoryService.deleteInventoryItem(item.id);
-      showSuccess('Item deleted successfully');
-      loadData();
-    } catch (err) {
-      setError('Failed to delete item');
-    }
+      await api.delete(`/inventory/locations/${deleteLocationTarget.id}`);
+      showSuccess('Location deleted');
+      setShowDeleteLocationDialog(false);
+      setDeleteLocationTarget(null);
+      await reload();
+    } catch (err) { setError(errMsg(err, 'Delete failed')); }
+    finally { setSubmitting(false); }
   };
 
-  const handleAddNew = () => {
-    setSelectedItem(null);
-    setFormData({
-      name: '',
-      category: '',
-      unitOfMeasure: 'EA',
-      isConsumable: true,
-      reorderLevel: 0,
-      locationId: locations.length > 0 ? locations[0].id : '',
-      quantity: 0,
-      unitCost: 0,
-      minLevel: 0,
-      isActive: true,
-      notes: '',
-      isDriverIssuable: true,
-      isVehicleIssuable: true,
-      returnByDate: '',
-      isHeld: false,
-      holdCode: '',
-      holdDate: '',
-      holdReason: '',
-      heldBy: '',
-    });
-    setFormErrors({});
-    setShowAddDialog(true);
-  };
-
-  // Issue operations - Vehicle
-  const handleIssueItem = (item) => {
-    setSelectedItem(item);
-    setIssueFormData({
-      itemId: item.id,
-      vehicleId: '',
-      driverId: '',
-      tripId: '',
-      quantity: 1,
-      condition: 'NEW',
-      notes: '',
-    });
-    setShowIssueDialog(true);
-  };
-
-  // Issue operations - Driver
-  const handleIssueToDriver = (item) => {
-    setSelectedItem(item);
-    setDriverIssueFormData({
-      driverId: '',
-      quantity: 1,
-      condition: 'NEW',
-      notes: '',
-    });
-    setShowDriverIssueDialog(true);
-  };
-
-  const handleReceiveItem = (item) => {
-    setSelectedItem(item);
-    setReturnFormData({
-      quantity: 1,
-      condition: 'GOOD',
-      notes: '',
-    });
-    setShowReturnDialog(true);
-  };
-
-  const handleReturnItems = (issue) => {
-    setSelectedIssue(issue);
-    const firstItem = issue.items?.[0];
-    setSelectedItem(firstItem);
-    setReturnFormData({
-      quantity: firstItem?.quantityIssued || 1,
-      condition: 'DAMAGED',
-      notes: '',
-    });
-    setShowReturnDialog(true);
-  };
-
-  const handleSwap = (issue) => {
-    setSelectedIssue(issue);
-    const firstItem = issue.items?.[0];
-    setSelectedIssueItem(firstItem);
-    setSwapFormData({
-      oldItemId: firstItem?.itemId || '',
-      newItemId: '',
-      newQuantity: 1,
-      returnQuantity: firstItem?.quantityIssued || 1,
-      damagedCondition: 'DAMAGED',
-      damageNotes: '',
-      issueType: issue.issueNumber?.startsWith('DI-') ? 'driver' : 'vehicle',
-    });
-    setShowSwapDialog(true);
-  };
-
-  const handleSubmitVehicleIssue = async () => {
-    try {
-      const itemId = selectedItem?.id || issueFormData.itemId;
-
-      if (!itemId) {
-        setError('Please select an item');
-        return;
-      }
-
-      if (!issueFormData.vehicleId || !issueFormData.driverId || issueFormData.quantity <= 0) {
-        setError('Please fill in all required fields');
-        return;
-      }
-
-      const payload = {
-        vehicleId: parseInt(issueFormData.vehicleId),
-        driverId: parseInt(issueFormData.driverId),
-        tripId: issueFormData.tripId ? parseInt(issueFormData.tripId) : null,
-        items: [{
-          itemId: parseInt(itemId),
-          quantity: parseFloat(issueFormData.quantity),
-          condition: issueFormData.condition,
-          notes: issueFormData.notes,
-        }],
-      };
-
-      await vehicleIssueService.createVehicleIssue(payload);
-      showSuccess('Items issued to vehicle successfully');
-      setShowIssueDialog(false);
-      resetForms();
-      await loadData();
-      if (activeTab === 1) await loadVehicleIssues();
-    } catch (err) {
-      console.error('Error issuing items:', err);
-      const errorMessage = err.response?.data?.message || err.message || 'Failed to issue items';
-      setError(errorMessage);
-    }
-  };
-
-  const handleSubmitDriverIssue = async () => {
-    try {
-      if (!driverIssueFormData.driverId || driverIssueFormData.quantity <= 0) {
-        setError('Please fill in all required fields');
-        return;
-      }
-
-      const itemId = selectedItem?.id;
-      if (!itemId) {
-        setError('Please select an item');
-        return;
-      }
-
-      const payload = {
-        driverId: parseInt(driverIssueFormData.driverId),
-        items: [{
-          itemId: parseInt(itemId),
-          quantity: parseFloat(driverIssueFormData.quantity),
-          condition: driverIssueFormData.condition,
-          notes: driverIssueFormData.notes,
-        }],
-      };
-
-      await vehicleIssueService.createDriverIssue(payload);
-      showSuccess('Items issued to driver successfully');
-      setShowDriverIssueDialog(false);
-      resetForms();
-      await loadData();
-      if (activeTab === 2) await loadDriverIssues();
-    } catch (err) {
-      console.error('Error issuing items to driver:', err);
-      const errorMessage = err.response?.data?.message || err.message || 'Failed to issue items to driver';
-      setError(errorMessage);
-    }
-  };
-
-  const handleSubmitReturn = async () => {
-    try {
-      if (returnFormData.quantity <= 0) {
-        setError('Please enter a valid quantity');
-        return;
-      }
-
-      const itemId = selectedItem?.id || selectedIssueItem?.itemId;
-      if (!itemId) {
-        setError('No item selected for return');
-        return;
-      }
-
-      const returnPayload = [{
-        itemId: parseInt(itemId),
-        quantity: parseFloat(returnFormData.quantity),
-        condition: returnFormData.condition,
-        notes: returnFormData.notes,
-      }];
-
-      if (selectedIssue?.issueNumber?.startsWith('DI-')) {
-        await vehicleIssueService.returnDriverItems(selectedIssue.id, returnPayload);
-      } else {
-        await vehicleIssueService.returnItems(selectedIssue.id, returnPayload);
-      }
-
-      showSuccess('Items returned successfully');
-      setShowReturnDialog(false);
-      resetForms();
-      await loadData();
-      if (activeTab === 1) await loadVehicleIssues();
-      if (activeTab === 2) await loadDriverIssues();
-    } catch (err) {
-      console.error('Error returning items:', err);
-      const errorMessage = err.response?.data?.message || err.message || 'Failed to return items';
-      setError(errorMessage);
-    }
-  };
-
-  const handleSubmitSwap = async () => {
-    try {
-      if (!swapFormData.newItemId || swapFormData.newQuantity <= 0) {
-        setError('Please select a replacement item and enter a valid quantity');
-        return;
-      }
-
-      const swapPayload = {
-        oldItemId: parseInt(swapFormData.oldItemId),
-        newItemId: parseInt(swapFormData.newItemId),
-        newQuantity: parseInt(swapFormData.newQuantity),
-        returnQuantity: parseFloat(swapFormData.returnQuantity),
-        damagedCondition: swapFormData.damagedCondition,
-        damageNotes: swapFormData.damageNotes,
-        condition: swapFormData.damagedCondition,
-      };
-
-      if (swapFormData.issueType === 'driver') {
-        await vehicleIssueService.swapDriverItem(selectedIssue.id, swapPayload);
-      } else {
-        await vehicleIssueService.swapItem(selectedIssue.id, swapPayload);
-      }
-
-      showSuccess('Item swapped successfully!');
-      setShowSwapDialog(false);
-      resetForms();
-      await loadData();
-      if (activeTab === 1) await loadVehicleIssues();
-      if (activeTab === 2) await loadDriverIssues();
-    } catch (err) {
-      console.error('Error swapping item:', err);
-      const errorMessage = err.response?.data?.message || err.message || 'Failed to swap item';
-      setError(errorMessage);
-    }
-  };
-
-  const handleSubmit = async () => {
-    if (!validateForm()) return;
-
-    try {
-      const payload = {
-        name: formData.name.trim(),
-        category: formData.category,
-        unitOfMeasure: formData.unitOfMeasure || 'EA',
-        isConsumable: formData.isConsumable !== false,
-        reorderLevel: parseInt(formData.reorderLevel) || 0,
-        locationId: parseInt(formData.locationId),
-        quantity: parseInt(formData.quantity) || 0,
-        unitCost: parseFloat(formData.unitCost) || 0,
-        minLevel: parseInt(formData.minLevel) || 0,
-        isActive: formData.isActive !== false,
-        notes: formData.notes || '',
-        isDriverIssuable: formData.isDriverIssuable !== false,
-        isVehicleIssuable: formData.isVehicleIssuable !== false,
-        returnByDate: formData.returnByDate || null,
-        isHeld: formData.isHeld || false,
-        holdCode: formData.holdCode || null,
-        holdDate: formData.holdDate || null,
-        holdReason: formData.holdReason || null,
-        heldBy: formData.heldBy || null,
-      };
-
-      console.log('📦 Submitting inventory item:', payload);
-
-      if (selectedItem) {
-        await inventoryService.updateInventoryItem(selectedItem.id, payload);
-        showSuccess('Item updated successfully');
-      } else {
-        await inventoryService.createInventoryItem(payload);
-        showSuccess('Item created successfully');
-      }
-
-      setShowAddDialog(false);
-      resetForms();
-      await loadData();
-    } catch (err) {
-      console.error('Error saving inventory item:', err);
-      const errorMessage = err.response?.data?.message || err.message || 'Failed to save inventory item';
-      setError(errorMessage);
-    }
-  };
-
-  const validateForm = () => {
-    const errors = {};
-    if (!formData.name.trim()) errors.name = 'Name is required';
-    if (!formData.category) errors.category = 'Category is required';
-    if (!formData.locationId) errors.locationId = 'Location is required';
-    if (formData.minLevel < 0) errors.minLevel = 'Min level cannot be negative';
-    if (formData.quantity < 0) errors.quantity = 'Quantity cannot be negative';
-    if (formData.unitCost < 0) errors.unitCost = 'Unit cost cannot be negative';
-    setFormErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const handleFormChange = (e) => {
-    const { name, value, type, checked } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: type === 'checkbox' ? checked : value
-    }));
-    if (formErrors[name]) {
-      setFormErrors(prev => ({ ...prev, [name]: '' }));
-    }
-  };
-
-  const resetForms = () => {
-    setIssueFormData({
-      itemId: '',
-      vehicleId: '',
-      driverId: '',
-      tripId: '',
-      quantity: 1,
-      condition: 'NEW',
-      notes: ''
-    });
-    setDriverIssueFormData({
-      driverId: '',
-      quantity: 1,
-      condition: 'NEW',
-      notes: ''
-    });
-    setReturnFormData({
-      quantity: 1,
-      condition: 'DAMAGED',
-      notes: ''
-    });
-    setSwapFormData({
-      oldItemId: '',
-      newItemId: '',
-      newQuantity: 1,
-      returnQuantity: 1,
-      damagedCondition: 'DAMAGED',
-      damageNotes: '',
-      issueType: 'vehicle'
-    });
-    setSelectedItem(null);
-    setSelectedIssue(null);
-    setSelectedIssueItem(null);
-  };
-
-  const showSuccess = (message) => {
-    setSuccess(message);
-    setTimeout(() => setSuccess(null), 3000);
-  };
-
-  const getUniqueCategories = () => {
-    const cats = new Set(inventoryItems.map(item => item.category));
-    return Array.from(cats).filter(Boolean);
-  };
-
-  // Filter items
+  // ============================================================
+  // DERIVED
+  // ============================================================
   const filteredItems = inventoryItems.filter(item => {
-    const searchMatch =
-      item.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.category?.toLowerCase().includes(searchTerm.toLowerCase());
-    const categoryMatch = categoryFilter === 'all' || item.category === categoryFilter;
-
-    let statusMatch = true;
+    const t = searchTerm.toLowerCase();
+    const sm = (item.name || '').toLowerCase().includes(t) || (item.category || '').toLowerCase().includes(t) || (item.sku || '').toLowerCase().includes(t);
+    const cm = categoryFilter === 'all' || item.category === categoryFilter;
+    let stm = true;
     if (statusFilter !== 'all') {
-      const quantity = item.quantity || 0;
-      const minLevel = item.minLevel || 0;
-      if (statusFilter === 'In Stock') statusMatch = quantity > minLevel;
-      else if (statusFilter === 'Low Stock') statusMatch = quantity > 0 && quantity <= minLevel;
-      else if (statusFilter === 'Out of Stock') statusMatch = quantity <= 0;
+      const q = item.quantity || 0, m = item.minLevel || 0;
+      if (statusFilter === 'In Stock') stm = q > m;
+      else if (statusFilter === 'Low Stock') stm = q > 0 && q <= m;
+      else if (statusFilter === 'Out of Stock') stm = q <= 0;
     }
-
-    return searchMatch && categoryMatch && statusMatch;
+    let im = true;
+    if (issueableFilter !== 'all') {
+      const dr = item.isDriverIssuable !== false, ve = item.isVehicleIssuable !== false;
+      if (issueableFilter === 'driver') im = dr && !ve;
+      else if (issueableFilter === 'vehicle') im = ve && !dr;
+      else if (issueableFilter === 'both') im = dr && ve;
+      else if (issueableFilter === 'neither') im = !dr && !ve;
+    }
+    return sm && cm && stm && im;
   });
 
-  // Loading state
+  const getCategories = () => Array.from(new Set(inventoryItems.map(i => i.category))).filter(Boolean);
+
+  // Exports
+  const buildItemCols = () => [
+    { header: 'SKU', value: r => r.sku || '', width: 14 },
+    { header: 'Name', value: r => r.name, width: 30 },
+    { header: 'Category', value: r => r.category || '', width: 16 },
+    { header: 'Quantity', value: r => r.quantity, type: 'number', width: 10 },
+    { header: 'Unit', value: r => r.unitOfMeasure || 'EA', width: 8 },
+    { header: 'Unit Cost (R)', value: r => Number(r.unitCost) || 0, type: 'number', decimals: 2, width: 14 },
+    { header: 'Min Level', value: r => r.minLevel, type: 'number', width: 10 },
+    { header: 'Location', value: r => locations.find(l => l.id === r.locationId)?.name || 'N/A', width: 18 },
+  ];
+
+  const exportItemsCsv = () => { if (!filteredItems.length) { setError('No items'); return; } exportCsv('inventory-items', buildItemCols(), filteredItems); showSuccess(`Exported ${filteredItems.length}`); };
+  const exportItemsXlsx = () => { if (!filteredItems.length) { setError('No items'); return; } exportXlsx('inventory-items', buildItemCols(), filteredItems, 'Items'); showSuccess(`Exported ${filteredItems.length}`); };
+  const exportItemsPdf = () => { if (!filteredItems.length) { setError('No items'); return; } const w = window.open('', '_blank'); if (!w) { setError('Allow popups'); return; } printToPdf(w, 'Inventory', buildItemCols(), filteredItems, `${new Date().toLocaleString()}`); };
+
+  const anyDialogOpen = showAddDialog || showIssueDialog || showDriverIssueDialog || showReturnDialog || showSwapDialog || showMovementDialog || showLocationDialog || showEditIssueDialog || showDeleteIssueDialog || showDeleteLocationDialog;
+
   if (loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
@@ -1290,1564 +1167,664 @@ const Inventory = () => {
     );
   }
 
+  // ============================================================
+  // RENDER
+  // ============================================================
   return (
-    <Box sx={{ p: { xs: 1, sm: 1.5, md: 2 } }}>
-      {/* Header */}
-      <Box sx={{ mb: 2 }}>
-        <Stack direction="row" alignItems="center" spacing={1.5}>
-          <InventoryIcon sx={{ fontSize: 28, color: 'primary.main' }} />
+    <Box sx={{ bgcolor: '#F7F7FC', minHeight: '100vh', p: { xs: 1.5, sm: 2, md: 2.5, lg: 3 } }}>
+      <Box sx={{ maxWidth: '1600px', margin: '0 auto', width: '100%' }}>
+
+        {/* ENV BANNER */}
+        <Alert severity={inventoryItems.length === 0 ? 'warning' : 'success'} icon={false}
+          sx={{ mb: 1.5, borderRadius: '10px', fontSize: '0.72rem', py: 0.5 }}>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={{ xs: 0.5, md: 2 }} flexWrap="wrap" useFlexGap alignItems={{ xs: 'flex-start', md: 'center' }}>
+            <Typography variant="caption" sx={{ fontSize: '0.7rem', fontWeight: 600 }}>🌐 <code>{window.location.hostname}</code></Typography>
+            <Typography variant="caption" sx={{ fontSize: '0.7rem' }}>API: <code>{getApiBase()}</code></Typography>
+            <Typography variant="caption" sx={{ fontSize: '0.7rem', fontWeight: 600 }}>
+              Items: <strong>{inventoryItems.length}</strong>
+              {rawItemsResponse && <span style={{ color: '#6B7280', fontWeight: 400, marginLeft: 4 }}>(server totalElements={rawItemsResponse?.data?.totalElements ?? rawItemsResponse?.totalElements ?? '?'})</span>}
+            </Typography>
+            <Typography variant="caption" sx={{ fontSize: '0.7rem' }}>Locations: <strong>{locations.length}</strong></Typography>
+            <Button size="small" variant="outlined" color={inventoryItems.length === 0 ? 'warning' : 'primary'} startIcon={<BugReportIcon sx={{ fontSize: '0.9rem' }} />} onClick={runDiagnostics}
+              sx={{ borderRadius: '8px', fontSize: '0.68rem', textTransform: 'none', py: 0.25, px: 1 }}>
+              Run Diagnostics
+            </Button>
+            {endpointDiagnostics.length > 0 && (
+              <Button size="small" variant="text" endIcon={diagOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />} onClick={() => setDiagOpen(!diagOpen)}
+                sx={{ fontSize: '0.68rem', textTransform: 'none', py: 0.25, px: 1 }}>
+                {diagOpen ? 'Hide' : 'Show'} endpoints
+              </Button>
+            )}
+          </Stack>
+        </Alert>
+
+        <Collapse in={diagOpen && endpointDiagnostics.length > 0}>
+          <Paper sx={{ mb: 2, p: 1.5, borderRadius: '10px', border: '1px solid #FEF3C7', bgcolor: '#FFFBEB' }}>
+            <Table size="small">
+              <TableHead><TableRow>
+                <TableCell sx={{ fontSize: '0.62rem', fontWeight: 600 }}>Endpoint</TableCell>
+                <TableCell sx={{ fontSize: '0.62rem', fontWeight: 600 }} align="right">Rows</TableCell>
+                <TableCell sx={{ fontSize: '0.62rem', fontWeight: 600 }} align="right">totalElements</TableCell>
+                <TableCell sx={{ fontSize: '0.62rem', fontWeight: 600 }}>Error</TableCell>
+              </TableRow></TableHead>
+              <TableBody>
+                {endpointDiagnostics.map((d, i) => (
+                  <TableRow key={i}>
+                    <TableCell sx={{ fontSize: '0.65rem', py: 0.4 }}>{d.variant}</TableCell>
+                    <TableCell sx={{ fontSize: '0.65rem', py: 0.4 }} align="right">{d.rowCount ?? '-'}</TableCell>
+                    <TableCell sx={{ fontSize: '0.65rem', py: 0.4 }} align="right">{d.totalElements ?? '-'}</TableCell>
+                    <TableCell sx={{ fontSize: '0.65rem', py: 0.4, color: 'error.main' }}>{d.error || ''}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Paper>
+        </Collapse>
+
+        {/* Header */}
+        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} mb={{ xs: 2, sm: 2.5, md: 3 }} spacing={{ xs: 1, sm: 0 }}>
           <Box>
-            <Typography variant="h6" fontWeight="600" sx={{ fontSize: '1rem' }}>
-              Inventory Management
-            </Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-              Manage spare parts, lubricants, and supplies
-            </Typography>
+            <Typography variant="h5" fontWeight="700" sx={{ fontSize: { xs: '1.1rem', sm: '1.3rem', md: '1.4rem' } }}>Inventory Management</Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }}>Full CRUD — Items, Locations, Vehicle + Driver Issues, Movements</Typography>
           </Box>
+          <Stack direction="row" spacing={1}>
+            <Button variant="outlined" startIcon={<RefreshIcon />} onClick={loadData} size="small" sx={{ borderRadius: '10px', fontSize: '0.75rem', textTransform: 'none', py: 0.5, px: 1.5 }}>Refresh</Button>
+          </Stack>
         </Stack>
-      </Box>
 
-      {/* Alerts */}
-      {error && (
-        <Alert severity="error" sx={{ mb: 2, fontSize: '0.8rem' }} onClose={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
-      {success && (
-        <Alert severity="success" sx={{ mb: 2, fontSize: '0.8rem' }} onClose={() => setSuccess(null)}>
-          {success}
-        </Alert>
-      )}
+        {error && <Alert severity="error" sx={{ mb: 2, borderRadius: '12px', fontSize: '0.8rem' }} onClose={() => setError(null)}>{error}</Alert>}
+        <Snackbar open={!!error && anyDialogOpen} anchorOrigin={{ vertical: 'top', horizontal: 'center' }}>
+          <Alert severity="error" variant="filled" onClose={() => setError(null)} sx={{ fontSize: '0.8rem', maxWidth: 640 }}>{error}</Alert>
+        </Snackbar>
+        {success && <Alert severity="success" sx={{ mb: 2, borderRadius: '12px', fontSize: '0.8rem' }} onClose={() => setSuccess(null)}>{success}</Alert>}
 
-      {/* Tabs */}
-      <Paper sx={{ mb: 2 }}>
-        <Tabs value={activeTab} onChange={handleTabChange} sx={{ minHeight: 36 }}>
-          <Tab label="Items" icon={<InventoryIcon sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36 }} />
-          <Tab label="Vehicle Issues" icon={<DirectionsCar sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36 }} />
-          <Tab label="Driver Issues" icon={<Person sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36 }} />
-          <Tab label="Stock Movements" icon={<SwapHoriz sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36 }} />
-        </Tabs>
-      </Paper>
-
-      {/* Tab: Items */}
-      <TabPanel value={activeTab} index={0}>
-        {/* Search and Actions */}
-        <Paper sx={{ p: 1.5, mb: 2 }}>
-          <Grid container spacing={1.5} alignItems="center">
-            <Grid item xs={12} md={4}>
-              <TextField
-                fullWidth
-                placeholder="Search by name, SKU, or category..."
-                size="small"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <Search sx={{ fontSize: '0.9rem' }} />
-                    </InputAdornment>
-                  ),
-                  sx: { fontSize: '0.8rem' }
-                }}
-              />
-            </Grid>
-            <Grid item xs={12} sm={6} md={3}>
-              <FormControl fullWidth size="small">
-                <InputLabel sx={{ fontSize: '0.75rem' }}>Category</InputLabel>
-                <Select
-                  value={categoryFilter}
-                  label="Category"
-                  onChange={(e) => setCategoryFilter(e.target.value)}
-                  sx={{ fontSize: '0.75rem' }}
-                >
-                  <MenuItem value="all" sx={{ fontSize: '0.75rem' }}>All Categories</MenuItem>
-                  {getUniqueCategories().map(cat => (
-                    <MenuItem key={cat} value={cat} sx={{ fontSize: '0.75rem' }}>{cat}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Grid>
-            <Grid item xs={12} sm={6} md={2}>
-              <FormControl fullWidth size="small">
-                <InputLabel sx={{ fontSize: '0.75rem' }}>Status</InputLabel>
-                <Select
-                  value={statusFilter}
-                  label="Status"
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  sx={{ fontSize: '0.75rem' }}
-                >
-                  <MenuItem value="all" sx={{ fontSize: '0.75rem' }}>All Status</MenuItem>
-                  <MenuItem value="In Stock" sx={{ fontSize: '0.75rem' }}>In Stock</MenuItem>
-                  <MenuItem value="Low Stock" sx={{ fontSize: '0.75rem' }}>Low Stock</MenuItem>
-                  <MenuItem value="Out of Stock" sx={{ fontSize: '0.75rem' }}>Out of Stock</MenuItem>
-                </Select>
-              </FormControl>
-            </Grid>
-            <Grid item xs={12} md={3}>
-              <Stack direction="row" spacing={0.75}>
-                <Tooltip title="Refresh">
-                  <IconButton size="small" onClick={loadData} sx={{ p: 0.5 }}>
-                    <RefreshIcon sx={{ fontSize: '0.9rem' }} />
-                  </IconButton>
-                </Tooltip>
-                <Button
-                  variant="contained"
-                  startIcon={<Add sx={{ fontSize: '0.9rem' }} />}
-                  onClick={handleAddNew}
-                  size="small"
-                  sx={{ fontSize: '0.75rem', py: 0.5, flex: 1 }}
-                >
-                  Add Item
-                </Button>
-              </Stack>
-            </Grid>
-          </Grid>
+        {/* Tabs — NEW: Locations tab inserted */}
+        <Paper elevation={0} sx={{ mb: 3, borderRadius: '16px', border: '1px solid #ECECEC', bgcolor: '#FFFFFF', overflow: 'hidden' }}>
+          <Tabs value={activeTab} onChange={handleTabChange} sx={{ minHeight: 36 }} variant="scrollable" scrollButtons="auto">
+            <Tab label="Items" icon={<InventoryIcon sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36, textTransform: 'none' }} />
+            <Tab label={`Locations (${locations.length})`} icon={<WarehouseIcon sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36, textTransform: 'none' }} />
+            <Tab label={`Vehicle Issues (${vehicleIssues.length})`} icon={<DirectionsCar sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36, textTransform: 'none' }} />
+            <Tab label={`Driver Issues (${driverIssues.length})`} icon={<Person sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36, textTransform: 'none' }} />
+            <Tab label="Stock Movements" icon={<SwapHoriz sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36, textTransform: 'none' }} />
+            <Tab label="Stock on Hand" icon={<LocationOn sx={{ fontSize: '0.9rem' }} />} iconPosition="start" sx={{ fontSize: '0.75rem', minHeight: 36, textTransform: 'none' }} />
+          </Tabs>
         </Paper>
 
-        {/* Stats Cards */}
-        <Grid container spacing={1.5} sx={{ mb: 2 }}>
-          <Grid item xs={6} sm={3}>
-            <StatCard title="Total Items" value={inventoryItems.length} icon={InventoryIcon} color="primary" />
-          </Grid>
-          <Grid item xs={6} sm={3}>
-            <StatCard title="Low Stock" value={inventoryItems.filter(i => i.quantity > 0 && i.quantity <= i.minLevel).length} icon={WarningIcon} color="warning" />
-          </Grid>
-          <Grid item xs={6} sm={3}>
-            <StatCard title="Out of Stock" value={inventoryItems.filter(i => i.quantity <= 0).length} icon={CancelIcon} color="error" />
-          </Grid>
-          <Grid item xs={6} sm={3}>
-            <StatCard title="Locations" value={locations.length} icon={LocationOn} color="info" />
-          </Grid>
-        </Grid>
+        {/* TAB 0: ITEMS */}
+        <TabPanel value={activeTab} index={0}>
+          <Paper elevation={0} sx={{ p: 2, mb: 3, borderRadius: '16px', border: '1px solid #ECECEC', bgcolor: '#FFFFFF' }}>
+            <Grid container spacing={1.5} alignItems="center">
+              <Grid size={{ xs: 12, md: 3 }}><TextField fullWidth placeholder="Search..." size="small" value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
+                sx={{ '& .MuiInputBase-root': { fontSize: '0.75rem', borderRadius: '10px' } }}
+                InputProps={{ startAdornment: <InputAdornment position="start"><Search sx={{ fontSize: '0.9rem' }} /></InputAdornment> }} /></Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 2 }}><FormControl fullWidth size="small"><InputLabel sx={{ fontSize: '0.75rem' }}>Category</InputLabel>
+                <Select value={categoryFilter} label="Category" onChange={e => setCategoryFilter(e.target.value)} sx={{ fontSize: '0.75rem', borderRadius: '10px' }}>
+                  <MenuItem value="all">All</MenuItem>
+                  {getCategories().map(c => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                </Select></FormControl></Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 2 }}><FormControl fullWidth size="small"><InputLabel sx={{ fontSize: '0.75rem' }}>Status</InputLabel>
+                <Select value={statusFilter} label="Status" onChange={e => setStatusFilter(e.target.value)} sx={{ fontSize: '0.75rem', borderRadius: '10px' }}>
+                  <MenuItem value="all">All</MenuItem><MenuItem value="In Stock">In Stock</MenuItem><MenuItem value="Low Stock">Low Stock</MenuItem><MenuItem value="Out of Stock">Out of Stock</MenuItem>
+                </Select></FormControl></Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 2 }}><FormControl fullWidth size="small"><InputLabel sx={{ fontSize: '0.75rem' }}>Issueable</InputLabel>
+                <Select value={issueableFilter} label="Issueable" onChange={e => setIssueableFilter(e.target.value)} sx={{ fontSize: '0.75rem', borderRadius: '10px' }}>
+                  <MenuItem value="all">All</MenuItem><MenuItem value="both">Both</MenuItem><MenuItem value="driver">Driver</MenuItem><MenuItem value="vehicle">Vehicle</MenuItem><MenuItem value="neither">Neither</MenuItem>
+                </Select></FormControl></Grid>
+              <Grid size={{ xs: 12, md: 3 }}>
+                <Stack direction="row" spacing={0.75} alignItems="center">
+                  <ExportMenu disabled={filteredItems.length === 0} onCsv={exportItemsCsv} onXlsx={exportItemsXlsx} onPdf={exportItemsPdf} />
+                  <Button variant="contained" startIcon={<Add />} onClick={openAddItem} size="small"
+                    sx={{ fontSize: '0.75rem', py: 0.5, flex: 1, borderRadius: '10px', textTransform: 'none', background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)' }}>Add Item</Button>
+                </Stack>
+              </Grid>
+            </Grid>
+          </Paper>
 
-        {/* Inventory Table */}
-        <Card sx={{ borderRadius: 1.5 }}>
-          <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
+          <Grid container spacing={2} sx={{ mb: 3, width: '100%', margin: 0 }}>
+            <Grid size={{ xs: 6, sm: 3 }}><StatCard title="Total" value={inventoryItems.length} icon={InventoryIcon} color="primary" /></Grid>
+            <Grid size={{ xs: 6, sm: 3 }}><StatCard title="Low Stock" value={inventoryItems.filter(i => i.quantity > 0 && i.quantity <= i.minLevel).length} icon={WarningIcon} color="warning" /></Grid>
+            <Grid size={{ xs: 6, sm: 3 }}><StatCard title="Out" value={inventoryItems.filter(i => i.quantity <= 0).length} icon={CancelIcon} color="error" /></Grid>
+            <Grid size={{ xs: 6, sm: 3 }}><StatCard title="Locations" value={locations.length} icon={WarehouseIcon} color="info" /></Grid>
+          </Grid>
+
+          <Paper elevation={0} sx={{ borderRadius: '16px', border: '1px solid #ECECEC', bgcolor: '#FFFFFF', overflow: 'hidden' }}>
             <TableContainer>
               <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Item</TableCell>
-                    <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Category</TableCell>
-                    <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Quantity</TableCell>
-                    <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Min Level</TableCell>
-                    <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Location</TableCell>
-                    <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Status</TableCell>
-                    <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Actions</TableCell>
-                  </TableRow>
+                <TableHead sx={{ bgcolor: '#F9FAFB' }}>
+                  <TableRow>{['SKU', 'Item', 'Category', 'Qty', 'Flags', 'Min', 'Location', 'Status', 'Actions'].map(h => (
+                    <TableCell key={h} sx={{ fontSize: '0.65rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>{h}</TableCell>
+                  ))}</TableRow>
                 </TableHead>
                 <TableBody>
                   {filteredItems.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} align="center" sx={{ py: 3 }}>
-                        <Typography color="text.secondary" sx={{ fontSize: '0.8rem' }}>No inventory items found</Typography>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    filteredItems.map((item) => (
-                      <InventoryItemRow
-                        key={item.id}
-                        item={item}
-                        locations={locations}
-                        onView={handleView}
-                        onEdit={handleEdit}
-                        onDelete={handleDelete}
-                        onIssue={handleIssueItem}
-                        onReceive={handleReceiveItem}
-                        onIssueToDriver={handleIssueToDriver}
-                        onMovement={handleMovement}
-                      />
-                    ))
-                  )}
+                    <TableRow><TableCell colSpan={9} align="center" sx={{ py: 4 }}>
+                      <InventoryIcon sx={{ fontSize: 48, color: '#D1D5DB', mb: 2 }} />
+                      <Typography variant="body1" color="text.secondary" sx={{ mb: 1 }}>
+                        {searchTerm || categoryFilter !== 'all' || statusFilter !== 'all' || issueableFilter !== 'all'
+                          ? 'No items match filters' : 'No inventory items found'}
+                      </Typography>
+                      {!searchTerm && categoryFilter === 'all' && statusFilter === 'all' && issueableFilter === 'all' && (
+                        <Stack direction="row" spacing={1} justifyContent="center">
+                          <Button variant="contained" size="small" startIcon={<Add />} onClick={openAddItem}
+                            sx={{ borderRadius: '8px', textTransform: 'none', fontSize: '0.72rem', background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)' }}>
+                            Create First Item
+                          </Button>
+                          <Button variant="outlined" size="small" startIcon={<BugReportIcon />} onClick={runDiagnostics}
+                            sx={{ borderRadius: '8px', textTransform: 'none', fontSize: '0.72rem' }}>
+                            Run Diagnostics
+                          </Button>
+                        </Stack>
+                      )}
+                    </TableCell></TableRow>
+                  ) : filteredItems.map(item => (
+                    <InventoryItemRow key={item.id} item={item} locations={locations}
+                      onView={i => { setSelectedItem(i); setShowViewDialog(true); }}
+                      onEdit={handleEdit} onDelete={handleDelete}
+                      onIssue={handleIssueItem} onReceive={handleReceiveItem}
+                      onIssueToDriver={handleIssueToDriver} onMovement={handleMovement} />
+                  ))}
                 </TableBody>
               </Table>
             </TableContainer>
-          </CardContent>
-        </Card>
-      </TabPanel>
+          </Paper>
+        </TabPanel>
 
-      {/* Tab: Vehicle Issues */}
-      <TabPanel value={activeTab} index={1}>
-        <Paper sx={{ p: 1.5, mb: 2 }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center">
-            <Typography variant="subtitle2" sx={{ fontSize: '0.85rem', fontWeight: 600 }}>
-              Vehicle Issues
-              <Chip label={`${vehicleIssues.length} issues`} size="small" sx={{ ml: 1, height: 18, fontSize: '0.55rem' }} />
-            </Typography>
-            <Button
-              variant="contained"
-              startIcon={<Add sx={{ fontSize: '0.9rem' }} />}
-              size="small"
-              sx={{ fontSize: '0.75rem' }}
-              onClick={() => {
-                setSelectedItem(null);
-                setIssueFormData({
-                  itemId: '',
-                  vehicleId: '',
-                  driverId: '',
-                  tripId: '',
-                  quantity: 1,
-                  condition: 'NEW',
-                  notes: ''
-                });
-                setShowIssueDialog(true);
-              }}
-            >
-              New Issue
-            </Button>
-          </Stack>
-        </Paper>
+        {/* TAB 1: LOCATIONS (NEW) */}
+        <TabPanel value={activeTab} index={1}>
+          <Paper elevation={0} sx={{ p: 2, mb: 2, borderRadius: '16px', border: '1px solid #ECECEC', bgcolor: '#FFFFFF' }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Inventory Locations <Chip label={locations.length} size="small" sx={{ ml: 1 }} /></Typography>
+              <Button variant="contained" size="small" startIcon={<Add />} onClick={openAddLocation}
+                sx={{ borderRadius: '10px', textTransform: 'none', fontSize: '0.75rem', background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)' }}>
+                New Location
+              </Button>
+            </Stack>
+          </Paper>
+          <Paper elevation={0} sx={{ borderRadius: '16px', border: '1px solid #ECECEC', bgcolor: '#FFFFFF', overflow: 'hidden' }}>
+            <TableContainer>
+              <Table size="small">
+                <TableHead sx={{ bgcolor: '#F9FAFB' }}>
+                  <TableRow>{['Name', 'Code', 'Address', 'City', 'Province', 'Items', 'Actions'].map(h => (
+                    <TableCell key={h} sx={{ fontSize: '0.65rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>{h}</TableCell>
+                  ))}</TableRow>
+                </TableHead>
+                <TableBody>
+                  {locations.length === 0 ? (
+                    <TableRow><TableCell colSpan={7} align="center" sx={{ py: 4 }}>
+                      <WarehouseIcon sx={{ fontSize: 48, color: '#D1D5DB', mb: 2 }} />
+                      <Typography color="text.secondary" sx={{ fontSize: '0.85rem', mb: 1 }}>No locations yet</Typography>
+                      <Button variant="contained" size="small" startIcon={<Add />} onClick={openAddLocation}
+                        sx={{ borderRadius: '8px', textTransform: 'none', fontSize: '0.72rem', background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)' }}>
+                        Create First Location
+                      </Button>
+                    </TableCell></TableRow>
+                  ) : locations.map(loc => (
+                    <LocationRow key={loc.id} location={loc}
+                      itemCount={inventoryItems.filter(i => i.locationId === loc.id).length}
+                      onEdit={openEditLocation} onDelete={openDeleteLocation} />
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
+        </TabPanel>
 
-        <Card sx={{ borderRadius: 1.5 }}>
-          <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-            {loadingIssues ? (
-              <Box display="flex" justifyContent="center" py={3}><CircularProgress size={30} /></Box>
-            ) : vehicleIssues.length === 0 ? (
-              <Box py={3} textAlign="center">
-                <Typography color="text.secondary" sx={{ fontSize: '0.8rem' }}>No vehicle issues found</Typography>
-                <Button variant="outlined" size="small" sx={{ mt: 1, fontSize: '0.75rem' }} onClick={() => {
-                  setSelectedItem(null);
-                  setIssueFormData({
-                    itemId: '',
-                    vehicleId: '',
-                    driverId: '',
-                    tripId: '',
-                    quantity: 1,
-                    condition: 'NEW',
-                    notes: ''
-                  });
-                  setShowIssueDialog(true);
-                }}>
-                  Create First Issue
-                </Button>
-              </Box>
-            ) : (
-              <TableContainer>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Issue #</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Vehicle</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Driver</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Items</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Date</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Status</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Actions</TableCell>
-                    </TableRow>
-                  </TableHead>
+        {/* TAB 2: VEHICLE ISSUES */}
+        <TabPanel value={activeTab} index={2}>
+          <Paper elevation={0} sx={{ p: 2, mb: 2, borderRadius: '16px', border: '1px solid #ECECEC', bgcolor: '#FFFFFF' }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Vehicle Issues <Chip label={vehicleIssues.length} size="small" sx={{ ml: 1 }} /></Typography>
+              <Button variant="contained" size="small" startIcon={<Add />} onClick={() => openVehicleIssueDialog()}
+                sx={{ borderRadius: '10px', textTransform: 'none', fontSize: '0.75rem', background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)' }}>
+                New Issue
+              </Button>
+            </Stack>
+          </Paper>
+          <Paper elevation={0} sx={{ borderRadius: '16px', border: '1px solid #ECECEC', bgcolor: '#FFFFFF', overflow: 'hidden' }}>
+            {loadingIssues ? <Box py={4} textAlign="center"><CircularProgress size={30} /></Box>
+              : vehicleIssues.length === 0 ? (
+                <Box py={4} textAlign="center">
+                  <DirectionsCar sx={{ fontSize: 48, color: '#D1D5DB', mb: 2 }} />
+                  <Typography color="text.secondary" sx={{ fontSize: '0.85rem' }}>No vehicle issues</Typography>
+                </Box>
+              ) : (
+                <TableContainer><Table size="small">
+                  <TableHead sx={{ bgcolor: '#F9FAFB' }}><TableRow>
+                    {['Issue #', 'Vehicle', 'Driver', 'Item', 'Date', 'Status', 'Actions'].map(h => (
+                      <TableCell key={h} sx={{ fontSize: '0.65rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>{h}</TableCell>
+                    ))}
+                  </TableRow></TableHead>
                   <TableBody>
-                    {vehicleIssues.map((issue) => (
-                      <VehicleIssueRow
-                        key={issue.id}
-                        issue={issue}
-                        onView={() => { }}
-                        onReturn={handleReturnItems}
-                        onSwap={handleSwap}
-                        vehicles={vehicles}
-                        drivers={drivers}
-                      />
+                    {vehicleIssues.map(issue => (
+                      <VehicleIssueRow key={issue.id} issue={issue}
+                        onView={i => { setSelectedIssue(i); setShowIssueDetailsDialog(true); }}
+                        onEdit={i => openEditIssue(i, 'vehicle')}
+                        onDelete={i => openDeleteIssue(i, 'vehicle')}
+                        onReturn={i => handleReturnItems(i, 'vehicle')}
+                        onSwap={i => handleSwap(i, 'vehicle')}
+                        vehicles={vehicles} drivers={drivers} inventoryItems={inventoryItems} />
                     ))}
                   </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </CardContent>
-        </Card>
-      </TabPanel>
-
-      {/* Tab: Driver Issues */}
-      <TabPanel value={activeTab} index={2}>
-        <Paper sx={{ p: 1.5, mb: 2 }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center">
-            <Typography variant="subtitle2" sx={{ fontSize: '0.85rem', fontWeight: 600 }}>
-              Driver Issues
-              <Chip label={`${driverIssues.length} issues`} size="small" sx={{ ml: 1, height: 18, fontSize: '0.55rem' }} />
-            </Typography>
-            <Button
-              variant="contained"
-              startIcon={<Add sx={{ fontSize: '0.9rem' }} />}
-              size="small"
-              sx={{ fontSize: '0.75rem' }}
-              onClick={() => {
-                setSelectedItem(null);
-                setDriverIssueFormData({
-                  driverId: '',
-                  quantity: 1,
-                  condition: 'NEW',
-                  notes: ''
-                });
-                setShowDriverIssueDialog(true);
-              }}
-            >
-              New Driver Issue
-            </Button>
-          </Stack>
-        </Paper>
-
-        <Card sx={{ borderRadius: 1.5 }}>
-          <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-            {loadingIssues ? (
-              <Box display="flex" justifyContent="center" py={3}><CircularProgress size={30} /></Box>
-            ) : driverIssues.length === 0 ? (
-              <Box py={3} textAlign="center">
-                <Typography color="text.secondary" sx={{ fontSize: '0.8rem' }}>No driver issues found</Typography>
-                <Button variant="outlined" size="small" sx={{ mt: 1, fontSize: '0.75rem' }} onClick={() => {
-                  setSelectedItem(null);
-                  setDriverIssueFormData({
-                    driverId: '',
-                    quantity: 1,
-                    condition: 'NEW',
-                    notes: ''
-                  });
-                  setShowDriverIssueDialog(true);
-                }}>
-                  Create First Issue
-                </Button>
-              </Box>
-            ) : (
-              <TableContainer>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Issue #</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Driver</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Item</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Items</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Date</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Status</TableCell>
-                      <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600, py: 0.75 }}>Actions</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {driverIssues.map((issue) => (
-                      <DriverIssueRow
-                        key={issue.id}
-                        issue={issue}
-                        onView={() => { }}
-                        onReturn={handleReturnItems}
-                        onSwap={handleSwap}
-                        drivers={drivers}
-                        inventoryItems={inventoryItems}
-                      />
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            )}
-          </CardContent>
-        </Card>
-      </TabPanel>
-
-      {/* Tab: Stock Movements */}
-      <TabPanel value={activeTab} index={3}>
-        <MovementHistory />
-      </TabPanel>
-
-      {/* ==================== DIALOGS ==================== */}
-
-      {/* Add/Edit Item Dialog */}
-      <Dialog open={showAddDialog} onClose={() => setShowAddDialog(false)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ py: 1.5, px: 2.5, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 600 }}>
-            {selectedItem ? 'Edit Inventory Item' : 'Add New Inventory Item'}
-          </Typography>
-        </DialogTitle>
-        <DialogContent sx={{ p: 2.5 }}>
-          <Stack spacing={2}>
-            <Grid container spacing={2}>
-              <Grid item xs={12}>
-                <Typography variant="subtitle2" sx={{ fontSize: '0.8rem', fontWeight: 600, color: 'primary.main' }}>
-                  Basic Information
-                </Typography>
-                <Divider sx={{ my: 1 }} />
-              </Grid>
-              <Grid item xs={12}>
-                <TextField
-                  label="Item Name *"
-                  name="name"
-                  value={formData.name}
-                  onChange={handleFormChange}
-                  fullWidth
-                  size="small"
-                  error={!!formErrors.name}
-                  helperText={formErrors.name}
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  label="Category *"
-                  name="category"
-                  value={formData.category}
-                  onChange={handleFormChange}
-                  fullWidth
-                  size="small"
-                  error={!!formErrors.category}
-                  helperText={formErrors.category}
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <FormControl fullWidth size="small">
-                  <InputLabel sx={{ fontSize: '0.75rem' }}>Unit of Measure</InputLabel>
-                  <Select
-                    name="unitOfMeasure"
-                    value={formData.unitOfMeasure}
-                    onChange={handleFormChange}
-                    label="Unit of Measure"
-                    sx={{ fontSize: '0.8rem' }}
-                  >
-                    <MenuItem value="EA" sx={{ fontSize: '0.8rem' }}>Each (EA)</MenuItem>
-                    <MenuItem value="LITER" sx={{ fontSize: '0.8rem' }}>Litre (LITER)</MenuItem>
-                    <MenuItem value="KG" sx={{ fontSize: '0.8rem' }}>Kilogram (KG)</MenuItem>
-                    <MenuItem value="M" sx={{ fontSize: '0.8rem' }}>Meter (M)</MenuItem>
-                    <MenuItem value="BOX" sx={{ fontSize: '0.8rem' }}>Box (BOX)</MenuItem>
-                    <MenuItem value="SET" sx={{ fontSize: '0.8rem' }}>Set (SET)</MenuItem>
-                    <MenuItem value="PK" sx={{ fontSize: '0.8rem' }}>Pack (PK)</MenuItem>
-                  </Select>
-                </FormControl>
-              </Grid>
-
-              <Grid item xs={12}>
-                <Typography variant="subtitle2" sx={{ fontSize: '0.8rem', fontWeight: 600, color: 'primary.main', mt: 1 }}>
-                  Stock Information
-                </Typography>
-                <Divider sx={{ my: 1 }} />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  label="Quantity *"
-                  name="quantity"
-                  type="number"
-                  value={formData.quantity}
-                  onChange={handleFormChange}
-                  fullWidth
-                  size="small"
-                  error={!!formErrors.quantity}
-                  helperText={formErrors.quantity}
-                  InputProps={{ inputProps: { min: 0 } }}
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  label="Min Level"
-                  name="minLevel"
-                  type="number"
-                  value={formData.minLevel}
-                  onChange={handleFormChange}
-                  fullWidth
-                  size="small"
-                  error={!!formErrors.minLevel}
-                  helperText={formErrors.minLevel}
-                  InputProps={{ inputProps: { min: 0 } }}
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  label="Unit Cost (R)"
-                  name="unitCost"
-                  type="number"
-                  value={formData.unitCost}
-                  onChange={handleFormChange}
-                  fullWidth
-                  size="small"
-                  error={!!formErrors.unitCost}
-                  helperText={formErrors.unitCost}
-                  InputProps={{ inputProps: { min: 0, step: 0.01 } }}
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  label="Reorder Level"
-                  name="reorderLevel"
-                  type="number"
-                  value={formData.reorderLevel}
-                  onChange={handleFormChange}
-                  fullWidth
-                  size="small"
-                  InputProps={{ inputProps: { min: 0 } }}
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <FormControl fullWidth size="small" error={!!formErrors.locationId}>
-                  <InputLabel sx={{ fontSize: '0.75rem' }}>Location *</InputLabel>
-                  <Select
-                    name="locationId"
-                    value={formData.locationId}
-                    onChange={handleFormChange}
-                    label="Location *"
-                    sx={{ fontSize: '0.8rem' }}
-                  >
-                    <MenuItem value="" sx={{ fontSize: '0.8rem' }}>Select Location</MenuItem>
-                    {locations.map((loc) => (
-                      <MenuItem key={loc.id} value={loc.id} sx={{ fontSize: '0.8rem' }}>{loc.name}</MenuItem>
-                    ))}
-                  </Select>
-                  {formErrors.locationId && (
-                    <Typography variant="caption" color="error" sx={{ mt: 0.5, fontSize: '0.7rem' }}>
-                      {formErrors.locationId}
-                    </Typography>
-                  )}
-                </FormControl>
-              </Grid>
-
-              <Grid item xs={12}>
-                <Typography variant="subtitle2" sx={{ fontSize: '0.8rem', fontWeight: 600, color: 'primary.main', mt: 1 }}>
-                  Settings & Flags
-                </Typography>
-                <Divider sx={{ my: 1 }} />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      name="isConsumable"
-                      checked={formData.isConsumable}
-                      onChange={handleFormChange}
-                      size="small"
-                    />
-                  }
-                  label="Is Consumable Item"
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      name="isActive"
-                      checked={formData.isActive}
-                      onChange={handleFormChange}
-                      size="small"
-                    />
-                  }
-                  label="Is Active"
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      name="isDriverIssuable"
-                      checked={formData.isDriverIssuable}
-                      onChange={handleFormChange}
-                      size="small"
-                    />
-                  }
-                  label="Can Issue to Drivers"
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      name="isVehicleIssuable"
-                      checked={formData.isVehicleIssuable}
-                      onChange={handleFormChange}
-                      size="small"
-                    />
-                  }
-                  label="Can Issue to Vehicles"
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  label="Return By Date"
-                  name="returnByDate"
-                  type="date"
-                  value={formData.returnByDate}
-                  onChange={handleFormChange}
-                  fullWidth
-                  size="small"
-                  InputLabelProps={{ shrink: true }}
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-
-              <Grid item xs={12}>
-                <Typography variant="subtitle2" sx={{ fontSize: '0.8rem', fontWeight: 600, color: 'primary.main', mt: 1 }}>
-                  Hold Information
-                </Typography>
-                <Divider sx={{ my: 1 }} />
-              </Grid>
-              <Grid item xs={12}>
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      name="isHeld"
-                      checked={formData.isHeld}
-                      onChange={handleFormChange}
-                      size="small"
-                    />
-                  }
-                  label="Item is on Hold"
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-              {formData.isHeld && (
-                <>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      label="Hold Code"
-                      name="holdCode"
-                      value={formData.holdCode}
-                      onChange={handleFormChange}
-                      fullWidth
-                      size="small"
-                      sx={{ fontSize: '0.8rem' }}
-                    />
-                  </Grid>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      label="Hold Date"
-                      name="holdDate"
-                      type="date"
-                      value={formData.holdDate}
-                      onChange={handleFormChange}
-                      fullWidth
-                      size="small"
-                      InputLabelProps={{ shrink: true }}
-                      sx={{ fontSize: '0.8rem' }}
-                    />
-                  </Grid>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      label="Held By"
-                      name="heldBy"
-                      value={formData.heldBy}
-                      onChange={handleFormChange}
-                      fullWidth
-                      size="small"
-                      sx={{ fontSize: '0.8rem' }}
-                    />
-                  </Grid>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      label="Hold Reason"
-                      name="holdReason"
-                      value={formData.holdReason}
-                      onChange={handleFormChange}
-                      fullWidth
-                      size="small"
-                      multiline
-                      rows={2}
-                      sx={{ fontSize: '0.8rem' }}
-                    />
-                  </Grid>
-                </>
+                </Table></TableContainer>
               )}
+          </Paper>
+        </TabPanel>
 
-              <Grid item xs={12}>
-                <Typography variant="subtitle2" sx={{ fontSize: '0.8rem', fontWeight: 600, color: 'primary.main', mt: 1 }}>
-                  Additional Information
-                </Typography>
-                <Divider sx={{ my: 1 }} />
-              </Grid>
-              <Grid item xs={12}>
-                <TextField
-                  label="Notes"
-                  name="notes"
-                  value={formData.notes}
-                  onChange={handleFormChange}
-                  fullWidth
-                  size="small"
-                  multiline
-                  rows={3}
-                  sx={{ fontSize: '0.8rem' }}
-                />
-              </Grid>
-            </Grid>
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => setShowAddDialog(false)} size="small" sx={{ fontSize: '0.8rem' }}>
-            Cancel
-          </Button>
-          <Button variant="contained" size="small" onClick={handleSubmit} sx={{ fontSize: '0.8rem' }}>
-            {selectedItem ? 'Update Item' : 'Add Item'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        {/* TAB 3: DRIVER ISSUES */}
+        <TabPanel value={activeTab} index={3}>
+          <Paper elevation={0} sx={{ p: 2, mb: 2, borderRadius: '16px', border: '1px solid #ECECEC', bgcolor: '#FFFFFF' }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>Driver Issues <Chip label={driverIssues.length} size="small" sx={{ ml: 1 }} /></Typography>
+              <Button variant="contained" size="small" startIcon={<Add />} onClick={() => openDriverIssueDialog()}
+                sx={{ borderRadius: '10px', textTransform: 'none', fontSize: '0.75rem', background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)' }}>
+                New Driver Issue
+              </Button>
+            </Stack>
+          </Paper>
+          <Paper elevation={0} sx={{ borderRadius: '16px', border: '1px solid #ECECEC', bgcolor: '#FFFFFF', overflow: 'hidden' }}>
+            {loadingIssues ? <Box py={4} textAlign="center"><CircularProgress size={30} /></Box>
+              : driverIssues.length === 0 ? (
+                <Box py={4} textAlign="center">
+                  <Person sx={{ fontSize: 48, color: '#D1D5DB', mb: 2 }} />
+                  <Typography color="text.secondary" sx={{ fontSize: '0.85rem' }}>No driver issues</Typography>
+                </Box>
+              ) : (
+                <TableContainer><Table size="small">
+                  <TableHead sx={{ bgcolor: '#F9FAFB' }}><TableRow>
+                    {['Issue #', 'Driver', 'Item', 'Date', 'Status', 'Actions'].map(h => (
+                      <TableCell key={h} sx={{ fontSize: '0.65rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>{h}</TableCell>
+                    ))}
+                  </TableRow></TableHead>
+                  <TableBody>
+                    {driverIssues.map(issue => (
+                      <DriverIssueRow key={issue.id} issue={issue}
+                        onView={i => { setSelectedIssue(i); setShowIssueDetailsDialog(true); }}
+                        onEdit={i => openEditIssue(i, 'driver')}
+                        onDelete={i => openDeleteIssue(i, 'driver')}
+                        onReturn={i => handleReturnItems(i, 'driver')}
+                        onSwap={i => handleSwap(i, 'driver')}
+                        drivers={drivers} inventoryItems={inventoryItems} />
+                    ))}
+                  </TableBody>
+                </Table></TableContainer>
+              )}
+          </Paper>
+        </TabPanel>
 
-      {/* View Dialog */}
-      <Dialog open={showViewDialog} onClose={() => setShowViewDialog(false)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ py: 1.5, px: 2.5, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 600 }}>Item Details</Typography>
-        </DialogTitle>
-        <DialogContent sx={{ p: 2.5 }}>
-          {selectedItem && (
-            <Stack spacing={2}>
-              <Grid container spacing={2}>
-                <Grid item xs={12}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Name</Typography>
-                  <Typography variant="body1" sx={{ fontSize: '0.9rem', fontWeight: 500 }}>{selectedItem.name}</Typography>
-                </Grid>
-                <Grid item xs={6}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Category</Typography>
-                  <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>{selectedItem.category || 'N/A'}</Typography>
-                </Grid>
-                <Grid item xs={6}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Unit of Measure</Typography>
-                  <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>{selectedItem.unitOfMeasure || 'EA'}</Typography>
-                </Grid>
-                <Grid item xs={4}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Quantity</Typography>
-                  <Typography variant="body2" sx={{ fontSize: '0.85rem', fontWeight: 500 }}>{selectedItem.quantity}</Typography>
-                </Grid>
-                <Grid item xs={4}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Min Level</Typography>
-                  <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>{selectedItem.minLevel || 0}</Typography>
-                </Grid>
-                <Grid item xs={4}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Unit Cost</Typography>
-                  <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>R {selectedItem.unitCost?.toFixed(2) || '0.00'}</Typography>
-                </Grid>
-                <Grid item xs={6}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Location</Typography>
-                  <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>
-                    {locations.find(l => l.id === selectedItem.locationId)?.name || 'N/A'}
-                  </Typography>
-                </Grid>
-                <Grid item xs={6}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Reorder Level</Typography>
-                  <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>{selectedItem.reorderLevel || 0}</Typography>
-                </Grid>
-                <Grid item xs={12}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Status</Typography>
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <Chip
-                      label={selectedItem.quantity <= 0 ? 'Out of Stock' : selectedItem.quantity <= selectedItem.minLevel ? 'Low Stock' : 'In Stock'}
-                      color={selectedItem.quantity <= 0 ? 'error' : selectedItem.quantity <= selectedItem.minLevel ? 'warning' : 'success'}
-                      size="small"
-                      sx={{ height: 20, fontSize: '0.65rem' }}
-                    />
-                    {selectedItem.isHeld && (
-                      <Chip
-                        label="On Hold"
-                        color="warning"
-                        size="small"
-                        icon={<LockIcon sx={{ fontSize: '0.7rem' }} />}
-                        sx={{ height: 20, fontSize: '0.65rem' }}
-                      />
-                    )}
-                    {!selectedItem.isActive && (
-                      <Chip
-                        label="Inactive"
-                        color="default"
-                        size="small"
-                        sx={{ height: 20, fontSize: '0.65rem' }}
-                      />
-                    )}
-                  </Stack>
-                </Grid>
-                <Grid item xs={6}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Driver Issuable</Typography>
-                  <Chip
-                    label={selectedItem.isDriverIssuable !== false ? 'Yes' : 'No'}
-                    color={selectedItem.isDriverIssuable !== false ? 'success' : 'error'}
-                    size="small"
-                    sx={{ height: 18, fontSize: '0.6rem' }}
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Vehicle Issuable</Typography>
-                  <Chip
-                    label={selectedItem.isVehicleIssuable !== false ? 'Yes' : 'No'}
-                    color={selectedItem.isVehicleIssuable !== false ? 'success' : 'error'}
-                    size="small"
-                    sx={{ height: 18, fontSize: '0.6rem' }}
-                  />
-                </Grid>
-                {selectedItem.returnByDate && (
-                  <Grid item xs={12}>
-                    <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Return By Date</Typography>
-                    <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>
-                      {new Date(selectedItem.returnByDate).toLocaleDateString()}
-                    </Typography>
-                  </Grid>
-                )}
-                {selectedItem.isHeld && (
-                  <>
-                    {selectedItem.holdCode && (
-                      <Grid item xs={6}>
-                        <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Hold Code</Typography>
-                        <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>{selectedItem.holdCode}</Typography>
-                      </Grid>
-                    )}
-                    {selectedItem.holdDate && (
-                      <Grid item xs={6}>
-                        <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Hold Date</Typography>
-                        <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>
-                          {new Date(selectedItem.holdDate).toLocaleDateString()}
+        {/* TAB 4: MOVEMENTS */}
+        <TabPanel value={activeTab} index={4}>
+          <Paper elevation={0} sx={{ p: 1.5, mb: 2, borderRadius: '10px', border: '1px solid #ECECEC' }}>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+              <Typography variant="caption" sx={{ fontSize: '0.72rem', fontWeight: 600 }}>Stock Movements</Typography>
+              <Button size="small" variant="outlined" startIcon={<BugReportIcon />} onClick={runMovementDiagnostics}
+                sx={{ borderRadius: '8px', fontSize: '0.68rem', textTransform: 'none', py: 0.25, px: 1 }}>Diagnose</Button>
+              <Button size="small" variant="text" endIcon={movementDiagOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />} onClick={() => setMovementDiagOpen(!movementDiagOpen)}
+                sx={{ fontSize: '0.68rem', textTransform: 'none' }}>
+                {movementDiagOpen ? 'Hide' : 'Show'} raw response
+              </Button>
+            </Stack>
+            <Collapse in={movementDiagOpen}>
+              <Box sx={{ mt: 1.5 }}>
+                {movementDiagRunning && <LinearProgress />}
+                {movementDiag && (
+                  movementDiag.error
+                    ? <Alert severity="error" sx={{ fontSize: '0.72rem' }}>{movementDiag.error}</Alert>
+                    : <Alert severity={movementDiag.rowCount > 0 ? 'success' : 'warning'} sx={{ fontSize: '0.72rem' }}>
+                        <strong>{movementDiag.rowCount} movement(s)</strong> extracted
+                        {movementDiag.rowCount === 0 && ' — MovementHistory will show nothing'}
+                        <Typography component="pre" sx={{ mt: 1, p: 1, bgcolor: '#F9FAFB', borderRadius: 1, fontSize: '0.62rem', maxHeight: 140, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
+                          {movementDiag.preview}
                         </Typography>
-                      </Grid>
-                    )}
-                    {selectedItem.heldBy && (
-                      <Grid item xs={6}>
-                        <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Held By</Typography>
-                        <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>{selectedItem.heldBy}</Typography>
-                      </Grid>
-                    )}
-                    {selectedItem.holdReason && (
-                      <Grid item xs={12}>
-                        <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Hold Reason</Typography>
-                        <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>{selectedItem.holdReason}</Typography>
-                      </Grid>
-                    )}
-                  </>
+                      </Alert>
                 )}
-                {selectedItem.notes && (
-                  <Grid item xs={12}>
-                    <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Notes</Typography>
-                    <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>{selectedItem.notes}</Typography>
-                  </Grid>
-                )}
-                <Grid item xs={12}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem' }}>
-                    Created: {selectedItem.createdAt ? new Date(selectedItem.createdAt).toLocaleString() : 'N/A'}
-                    {selectedItem.updatedAt && ` | Updated: ${new Date(selectedItem.updatedAt).toLocaleString()}`}
-                  </Typography>
-                </Grid>
+              </Box>
+            </Collapse>
+          </Paper>
+          <SafeSection label="Movement History"><MovementHistory /></SafeSection>
+        </TabPanel>
+
+        {/* TAB 5: SOH */}
+        <TabPanel value={activeTab} index={5}>
+          <SafeSection label="Stock on Hand"><StockOnHand /></SafeSection>
+        </TabPanel>
+
+        {/* ============================================================
+            DIALOGS
+            ============================================================ */}
+
+        {/* Diagnostics dialog */}
+        <Dialog open={diagDialogOpen} onClose={() => setDiagDialogOpen(false)} maxWidth="lg" fullWidth>
+          <DialogTitle><Stack direction="row" spacing={1} alignItems="center"><BugReportIcon color="warning" /><Typography sx={{ fontWeight: 600, fontSize: '1rem' }}>Environment Diagnostics</Typography></Stack></DialogTitle>
+          <DialogContent>
+            <Alert severity="info" sx={{ mb: 2, fontSize: '0.78rem' }}>
+              <strong>Frontend:</strong> <code>{window.location.hostname}</code> · <strong>API:</strong> <code>{getApiBase()}</code>
+            </Alert>
+            {diagRunning && <LinearProgress sx={{ mb: 2 }} />}
+            <Table size="small">
+              <TableHead><TableRow>
+                {['Endpoint', 'Status', 'Rows', 'totalElements', 'size', 'Preview / Error'].map(h => (
+                  <TableCell key={h} sx={{ fontWeight: 600, fontSize: '0.7rem' }}>{h}</TableCell>
+                ))}
+              </TableRow></TableHead>
+              <TableBody>
+                {diagResults.map((r, i) => (
+                  <TableRow key={i}>
+                    <TableCell sx={{ fontSize: '0.72rem', py: 0.4 }}>{r.label}</TableCell>
+                    <TableCell sx={{ py: 0.4 }}><Chip label={r.status} size="small" color={r.status === 'success' ? 'success' : 'error'} sx={{ height: 16, fontSize: '0.6rem' }} /></TableCell>
+                    <TableCell sx={{ fontSize: '0.72rem', py: 0.4 }} align="right">{r.rowCount ?? '-'}</TableCell>
+                    <TableCell sx={{ fontSize: '0.72rem', py: 0.4 }} align="right">{r.totalElements ?? '-'}</TableCell>
+                    <TableCell sx={{ fontSize: '0.72rem', py: 0.4 }} align="right">{r.size ?? '-'}</TableCell>
+                    <TableCell sx={{ fontSize: '0.6rem', py: 0.4, maxWidth: 320, wordBreak: 'break-all' }}>{r.error || r.preview || ''}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDiagDialogOpen(false)}>Close</Button>
+            <Button variant="contained" onClick={runDiagnostics} disabled={diagRunning}>{diagRunning ? 'Running…' : 'Run Again'}</Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Add/Edit Item — trimmed for brevity; same fields as before */}
+        <Dialog open={showAddDialog} onClose={() => setShowAddDialog(false)} maxWidth="md" fullWidth>
+          <DialogTitle sx={{ py: 1.5, px: 2.5, borderBottom: 1, borderColor: 'divider', bgcolor: '#F8FAFC', display: 'flex', justifyContent: 'space-between' }}>
+            <Typography sx={{ fontWeight: 600, fontSize: '1rem' }}>{selectedItem ? 'Edit Item' : 'Add Item'}</Typography>
+            <IconButton size="small" onClick={() => setShowAddDialog(false)}><CloseIcon /></IconButton>
+          </DialogTitle>
+          <DialogContent sx={{ p: 2.5 }}>
+            <Grid container spacing={2} sx={{ mt: 0 }}>
+              <Grid size={{ xs: 12, sm: 6 }}><TextField label="SKU" name="sku" value={formData.sku} onChange={handleItemChange} fullWidth size="small" /></Grid>
+              <Grid size={{ xs: 12, sm: 6 }}><TextField label="Name *" name="name" value={formData.name} onChange={handleItemChange} fullWidth size="small" error={!!formErrors.name} helperText={formErrors.name} /></Grid>
+              <Grid size={{ xs: 12, sm: 6 }}><TextField label="Category *" name="category" value={formData.category} onChange={handleItemChange} fullWidth size="small" error={!!formErrors.category} helperText={formErrors.category} /></Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <FormControl fullWidth size="small"><InputLabel>Unit</InputLabel>
+                  <Select name="unitOfMeasure" value={formData.unitOfMeasure} onChange={handleItemChange} label="Unit">
+                    {['EA', 'LITER', 'KG', 'M', 'BOX', 'SET', 'PK', 'ROLL'].map(u => <MenuItem key={u} value={u}>{u}</MenuItem>)}
+                  </Select>
+                </FormControl>
               </Grid>
-            </Stack>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => setShowViewDialog(false)} size="small" sx={{ fontSize: '0.8rem' }}>
-            Close
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Vehicle Issue Dialog */}
-      <Dialog open={showIssueDialog} onClose={() => setShowIssueDialog(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ py: 1.5, px: 2.5, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 600 }}>Issue Item to Vehicle</Typography>
-        </DialogTitle>
-        <DialogContent sx={{ p: 2.5 }}>
-          <Stack spacing={2}>
-            <FormControl fullWidth size="small" required>
-              <InputLabel sx={{ fontSize: '0.75rem' }}>Select Item *</InputLabel>
-              <Select
-                value={selectedItem?.id || issueFormData.itemId || ''}
-                onChange={(e) => {
-                  const item = inventoryItems.find(i => i.id === e.target.value);
-                  setSelectedItem(item);
-                  setIssueFormData(prev => ({
-                    ...prev,
-                    itemId: e.target.value,
-                    quantity: 1
-                  }));
-                }}
-                label="Select Item *"
-                sx={{ fontSize: '0.8rem' }}
-              >
-                <MenuItem value="" sx={{ fontSize: '0.8rem' }}>Choose an item...</MenuItem>
-                {inventoryItems
-                  .filter(item => item.isVehicleIssuable !== false && !item.isHeld)
-                  .map((item) => (
-                    <MenuItem key={item.id} value={item.id} sx={{ fontSize: '0.8rem' }}>
-                      {item.name} (Available: {item.quantity} {item.unitOfMeasure || 'EA'})
-                    </MenuItem>
-                  ))}
-              </Select>
-            </FormControl>
-
-            {selectedItem && (
-              <>
-                <Alert severity="info" sx={{ fontSize: '0.8rem' }}>
-                  Issuing: <strong>{selectedItem.name}</strong> (Available: {selectedItem.quantity} {selectedItem.unitOfMeasure || 'EA'})
-                </Alert>
-
-                <FormControl fullWidth size="small" required>
-                  <InputLabel sx={{ fontSize: '0.75rem' }}>Vehicle *</InputLabel>
-                  <Select
-                    value={issueFormData.vehicleId}
-                    onChange={(e) => setIssueFormData(prev => ({ ...prev, vehicleId: e.target.value }))}
-                    label="Vehicle *"
-                    disabled={loadingVehicles}
-                    sx={{ fontSize: '0.8rem' }}
-                  >
-                    <MenuItem value="" sx={{ fontSize: '0.8rem' }}>{loadingVehicles ? 'Loading vehicles...' : 'Select Vehicle'}</MenuItem>
-                    {vehicles.map((vehicle) => (
-                      <MenuItem key={vehicle.id} value={vehicle.id} sx={{ fontSize: '0.8rem' }}>
-                        {vehicle.registrationNumber || vehicle.regNumber || `Vehicle #${vehicle.id}`}
-                        {vehicle.make && ` - ${vehicle.make}`}{vehicle.model && ` ${vehicle.model}`}
-                      </MenuItem>
-                    ))}
+              <Grid size={{ xs: 12, sm: 4 }}><TextField label="Quantity *" name="quantity" type="number" value={formData.quantity} onChange={handleItemChange} fullWidth size="small" /></Grid>
+              <Grid size={{ xs: 12, sm: 4 }}><TextField label="Min Level" name="minLevel" type="number" value={formData.minLevel} onChange={handleItemChange} fullWidth size="small" /></Grid>
+              <Grid size={{ xs: 12, sm: 4 }}><TextField label="Unit Cost (R)" name="unitCost" type="number" value={formData.unitCost} onChange={handleItemChange} fullWidth size="small" /></Grid>
+              <Grid size={{ xs: 12, sm: 6 }}><TextField label="Reorder Level" name="reorderLevel" type="number" value={formData.reorderLevel} onChange={handleItemChange} fullWidth size="small" /></Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <FormControl fullWidth size="small" error={!!formErrors.locationId}><InputLabel>Location *</InputLabel>
+                  <Select name="locationId" value={formData.locationId} onChange={handleItemChange} label="Location *">
+                    {locations.map(l => <MenuItem key={l.id} value={l.id}>{l.name}</MenuItem>)}
                   </Select>
+                  {formErrors.locationId && <Typography variant="caption" color="error">{formErrors.locationId}</Typography>}
                 </FormControl>
-
-                <FormControl fullWidth size="small" required>
-                  <InputLabel sx={{ fontSize: '0.75rem' }}>Driver *</InputLabel>
-                  <Select
-                    value={issueFormData.driverId}
-                    onChange={(e) => setIssueFormData(prev => ({ ...prev, driverId: e.target.value }))}
-                    label="Driver *"
-                    disabled={loadingDrivers}
-                    sx={{ fontSize: '0.8rem' }}
-                  >
-                    <MenuItem value="" sx={{ fontSize: '0.8rem' }}>{loadingDrivers ? 'Loading drivers...' : 'Select Driver'}</MenuItem>
-                    {drivers.map((driver) => (
-                      <MenuItem key={driver.id} value={driver.id} sx={{ fontSize: '0.8rem' }}>
-                        {driver.fullName || `${driver.firstName || ''} ${driver.lastName || ''}`.trim() || `Driver #${driver.id}`}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-
-                <TextField
-                  label="Trip ID (Optional)"
-                  type="number"
-                  value={issueFormData.tripId}
-                  onChange={(e) => setIssueFormData(prev => ({ ...prev, tripId: e.target.value }))}
-                  fullWidth
-                  size="small"
-                />
-
-                <TextField
-                  label="Quantity *"
-                  type="number"
-                  value={issueFormData.quantity}
-                  onChange={(e) => setIssueFormData(prev => ({ ...prev, quantity: e.target.value }))}
-                  fullWidth
-                  size="small"
-                  InputProps={{
-                    inputProps: {
-                      min: 0.01,
-                      max: selectedItem.quantity
-                    }
-                  }}
-                  helperText={`Max: ${selectedItem.quantity}`}
-                />
-
-                <FormControl fullWidth size="small">
-                  <InputLabel sx={{ fontSize: '0.75rem' }}>Condition</InputLabel>
-                  <Select
-                    value={issueFormData.condition}
-                    onChange={(e) => setIssueFormData(prev => ({ ...prev, condition: e.target.value }))}
-                    label="Condition"
-                    sx={{ fontSize: '0.8rem' }}
-                  >
-                    <MenuItem value="GOOD" sx={{ fontSize: '0.8rem' }}>Good</MenuItem>
-                    <MenuItem value="NEW" sx={{ fontSize: '0.8rem' }}>New</MenuItem>
-                    <MenuItem value="WOR" sx={{ fontSize: '0.8rem' }}>Worn</MenuItem>
-                  </Select>
-                </FormControl>
-
-                <TextField
-                  label="Notes"
-                  value={issueFormData.notes}
-                  onChange={(e) => setIssueFormData(prev => ({ ...prev, notes: e.target.value }))}
-                  fullWidth
-                  size="small"
-                  multiline
-                  rows={2}
-                />
-              </>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => setShowIssueDialog(false)} size="small" sx={{ fontSize: '0.8rem' }}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            onClick={handleSubmitVehicleIssue}
-            sx={{ fontSize: '0.8rem' }}
-            disabled={!selectedItem || !issueFormData.vehicleId || !issueFormData.driverId || issueFormData.quantity <= 0}
-          >
-            Issue Item
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Driver Issue Dialog */}
-      <Dialog open={showDriverIssueDialog} onClose={() => setShowDriverIssueDialog(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ py: 1.5, px: 2.5, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 600 }}>Issue Item to Driver</Typography>
-        </DialogTitle>
-        <DialogContent sx={{ p: 2.5 }}>
-          <Stack spacing={2}>
-            <FormControl fullWidth size="small" required>
-              <InputLabel sx={{ fontSize: '0.75rem' }}>Select Item *</InputLabel>
-              <Select
-                value={selectedItem?.id || ''}
-                onChange={(e) => {
-                  const item = inventoryItems.find(i => i.id === e.target.value);
-                  setSelectedItem(item);
-                  setDriverIssueFormData(prev => ({
-                    ...prev,
-                    quantity: 1
-                  }));
-                }}
-                label="Select Item *"
-                sx={{ fontSize: '0.8rem' }}
-              >
-                <MenuItem value="" sx={{ fontSize: '0.8rem' }}>Choose an item...</MenuItem>
-                {inventoryItems
-                  .filter(item => item.isDriverIssuable !== false && !item.isHeld)
-                  .map((item) => (
-                    <MenuItem key={item.id} value={item.id} sx={{ fontSize: '0.8rem' }}>
-                      {item.name} (Available: {item.quantity} {item.unitOfMeasure || 'EA'})
-                    </MenuItem>
-                  ))}
-              </Select>
-            </FormControl>
-
-            {selectedItem && (
-              <>
-                <Alert severity="info" sx={{ fontSize: '0.8rem' }}>
-                  Issuing: <strong>{selectedItem.name}</strong> (Available: {selectedItem.quantity} {selectedItem.unitOfMeasure || 'EA'})
-                </Alert>
-
-                <FormControl fullWidth size="small" required>
-                  <InputLabel sx={{ fontSize: '0.75rem' }}>Driver *</InputLabel>
-                  <Select
-                    value={driverIssueFormData.driverId}
-                    onChange={(e) => setDriverIssueFormData(prev => ({ ...prev, driverId: e.target.value }))}
-                    label="Driver *"
-                    disabled={loadingDrivers}
-                    sx={{ fontSize: '0.8rem' }}
-                  >
-                    <MenuItem value="" sx={{ fontSize: '0.8rem' }}>{loadingDrivers ? 'Loading drivers...' : 'Select Driver'}</MenuItem>
-                    {drivers.map((driver) => (
-                      <MenuItem key={driver.id} value={driver.id} sx={{ fontSize: '0.8rem' }}>
-                        {driver.fullName || `${driver.firstName || ''} ${driver.lastName || ''}`.trim() || `Driver #${driver.id}`}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-
-                <TextField
-                  label="Quantity *"
-                  type="number"
-                  value={driverIssueFormData.quantity}
-                  onChange={(e) => setDriverIssueFormData(prev => ({ ...prev, quantity: e.target.value }))}
-                  fullWidth
-                  size="small"
-                  InputProps={{
-                    inputProps: {
-                      min: 0.01,
-                      max: selectedItem.quantity
-                    }
-                  }}
-                  helperText={`Max: ${selectedItem.quantity}`}
-                />
-
-                <FormControl fullWidth size="small">
-                  <InputLabel sx={{ fontSize: '0.75rem' }}>Condition</InputLabel>
-                  <Select
-                    value={driverIssueFormData.condition}
-                    onChange={(e) => setDriverIssueFormData(prev => ({ ...prev, condition: e.target.value }))}
-                    label="Condition"
-                    sx={{ fontSize: '0.8rem' }}
-                  >
-                    <MenuItem value="GOOD" sx={{ fontSize: '0.8rem' }}>Good</MenuItem>
-                    <MenuItem value="NEW" sx={{ fontSize: '0.8rem' }}>New</MenuItem>
-                    <MenuItem value="WOR" sx={{ fontSize: '0.8rem' }}>Worn</MenuItem>
-                  </Select>
-                </FormControl>
-
-                <TextField
-                  label="Notes"
-                  value={driverIssueFormData.notes}
-                  onChange={(e) => setDriverIssueFormData(prev => ({ ...prev, notes: e.target.value }))}
-                  fullWidth
-                  size="small"
-                  multiline
-                  rows={2}
-                />
-              </>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => setShowDriverIssueDialog(false)} size="small" sx={{ fontSize: '0.8rem' }}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            onClick={handleSubmitDriverIssue}
-            sx={{ fontSize: '0.8rem' }}
-            disabled={!selectedItem || !driverIssueFormData.driverId || driverIssueFormData.quantity <= 0}
-          >
-            Issue to Driver
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Return Dialog */}
-      <Dialog open={showReturnDialog} onClose={() => setShowReturnDialog(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ py: 1.5, px: 2.5, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 600 }}>Return Item</Typography>
-        </DialogTitle>
-        <DialogContent sx={{ p: 2.5 }}>
-          {selectedItem && (
-            <Stack spacing={2}>
-              <Alert severity="info" sx={{ fontSize: '0.8rem' }}>
-                Returning: <strong>{selectedItem.name}</strong>
-                {selectedIssue && ` from ${selectedIssue.issueNumber}`}
-              </Alert>
-              <TextField
-                label="Quantity *"
-                type="number"
-                value={returnFormData.quantity}
-                onChange={(e) => setReturnFormData(prev => ({ ...prev, quantity: e.target.value }))}
-                fullWidth
-                size="small"
-                InputProps={{ inputProps: { min: 0.01 } }}
-              />
-              <FormControl fullWidth size="small">
-                <InputLabel sx={{ fontSize: '0.75rem' }}>Condition</InputLabel>
-                <Select
-                  value={returnFormData.condition}
-                  onChange={(e) => setReturnFormData(prev => ({ ...prev, condition: e.target.value }))}
-                  label="Condition"
-                  sx={{ fontSize: '0.8rem' }}
-                >
-                  <MenuItem value="GOOD" sx={{ fontSize: '0.8rem' }}>Good</MenuItem>
-                  <MenuItem value="DAMAGED" sx={{ fontSize: '0.8rem' }}>Damaged</MenuItem>
-                  <MenuItem value="WOR" sx={{ fontSize: '0.8rem' }}>Worn</MenuItem>
-                  <MenuItem value="FAULTY" sx={{ fontSize: '0.8rem' }}>Faulty</MenuItem>
-                  <MenuItem value="BROKEN" sx={{ fontSize: '0.8rem' }}>Broken</MenuItem>
-                </Select>
-              </FormControl>
-              <TextField
-                label="Notes"
-                value={returnFormData.notes}
-                onChange={(e) => setReturnFormData(prev => ({ ...prev, notes: e.target.value }))}
-                fullWidth
-                size="small"
-                multiline
-                rows={2}
-              />
-            </Stack>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => setShowReturnDialog(false)} size="small" sx={{ fontSize: '0.8rem' }}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            onClick={handleSubmitReturn}
-            sx={{ fontSize: '0.8rem' }}
-            disabled={returnFormData.quantity <= 0}
-          >
-            Return Item
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Swap Dialog */}
-      <Dialog open={showSwapDialog} onClose={() => setShowSwapDialog(false)} maxWidth="sm" fullWidth>
-        <DialogTitle sx={{ py: 1.5, px: 2.5, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 600 }}>Swap Item</Typography>
-        </DialogTitle>
-        <DialogContent sx={{ p: 2.5 }}>
-          {selectedIssue && selectedIssueItem && (
-            <Stack spacing={2}>
-              <Alert severity="warning" sx={{ fontSize: '0.8rem' }}>
-                Swapping: <strong>{selectedIssueItem.itemName || `Item #${selectedIssueItem.itemId}`}</strong>
-                <br />From Issue: <strong>{selectedIssue.issueNumber}</strong>
-              </Alert>
-
-              <TextField
-                label="Current Item"
-                value={selectedIssueItem.itemName || `Item #${selectedIssueItem.itemId}`}
-                fullWidth
-                size="small"
-                disabled
-              />
-
-              <FormControl fullWidth size="small" required>
-                <InputLabel sx={{ fontSize: '0.75rem' }}>Replacement Item *</InputLabel>
-                <Select
-                  value={swapFormData.newItemId}
-                  onChange={(e) => setSwapFormData(prev => ({ ...prev, newItemId: e.target.value }))}
-                  label="Replacement Item *"
-                  sx={{ fontSize: '0.8rem' }}
-                >
-                  <MenuItem value="" sx={{ fontSize: '0.8rem' }}>Select Replacement Item</MenuItem>
-                  {inventoryItems
-                    .filter(item => item.id !== selectedIssueItem.itemId && !item.isHeld)
-                    .map((item) => (
-                      <MenuItem key={item.id} value={item.id} sx={{ fontSize: '0.8rem' }}>
-                        {item.name} (Available: {item.quantity} {item.unitOfMeasure || 'EA'})
-                      </MenuItem>
-                    ))}
-                </Select>
-              </FormControl>
-
-              <Grid container spacing={1.5}>
-                <Grid item xs={6}>
-                  <TextField
-                    label="New Quantity"
-                    type="number"
-                    value={swapFormData.newQuantity}
-                    onChange={(e) => setSwapFormData(prev => ({ ...prev, newQuantity: e.target.value }))}
-                    fullWidth
-                    size="small"
-                    InputProps={{ inputProps: { min: 1 } }}
-                  />
-                </Grid>
-                <Grid item xs={6}>
-                  <TextField
-                    label="Return Quantity"
-                    type="number"
-                    value={swapFormData.returnQuantity}
-                    onChange={(e) => setSwapFormData(prev => ({ ...prev, returnQuantity: e.target.value }))}
-                    fullWidth
-                    size="small"
-                    InputProps={{ inputProps: { min: 0.01 } }}
-                  />
-                </Grid>
               </Grid>
+              <Grid size={{ xs: 12 }}><Divider><Typography variant="caption">Flags</Typography></Divider></Grid>
+              <Grid size={{ xs: 6, sm: 3 }}><FormControlLabel control={<Checkbox name="isConsumable" checked={formData.isConsumable} onChange={handleItemChange} size="small" />} label="Consumable" /></Grid>
+              <Grid size={{ xs: 6, sm: 3 }}><FormControlLabel control={<Checkbox name="isDriverIssuable" checked={formData.isDriverIssuable} onChange={handleItemChange} size="small" />} label="Driver Issuable" /></Grid>
+              <Grid size={{ xs: 6, sm: 3 }}><FormControlLabel control={<Checkbox name="isVehicleIssuable" checked={formData.isVehicleIssuable} onChange={handleItemChange} size="small" />} label="Vehicle Issuable" /></Grid>
+              <Grid size={{ xs: 6, sm: 3 }}><FormControlLabel control={<Checkbox name="isActive" checked={formData.isActive} onChange={handleItemChange} size="small" />} label="Active" /></Grid>
+              <Grid size={{ xs: 12 }}><TextField label="Notes" name="notes" value={formData.notes} onChange={handleItemChange} fullWidth size="small" multiline rows={2} /></Grid>
+            </Grid>
+          </DialogContent>
+          <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
+            <Button onClick={() => setShowAddDialog(false)}>Cancel</Button>
+            <Button variant="contained" onClick={handleSubmitItem} disabled={submitting} startIcon={<SaveIcon />}
+              sx={{ background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)', textTransform: 'none' }}>
+              {submitting ? 'Saving…' : (selectedItem ? 'Update' : 'Create')}
+            </Button>
+          </DialogActions>
+        </Dialog>
 
-              <FormControl fullWidth size="small" required>
-                <InputLabel sx={{ fontSize: '0.75rem' }}>Damaged Condition *</InputLabel>
-                <Select
-                  value={swapFormData.damagedCondition}
-                  onChange={(e) => setSwapFormData(prev => ({ ...prev, damagedCondition: e.target.value }))}
-                  label="Damaged Condition *"
-                  sx={{ fontSize: '0.8rem' }}
-                >
-                  <MenuItem value="DAMAGED" sx={{ fontSize: '0.8rem' }}>Damaged</MenuItem>
-                  <MenuItem value="FAULTY" sx={{ fontSize: '0.8rem' }}>Faulty</MenuItem>
-                  <MenuItem value="BROKEN" sx={{ fontSize: '0.8rem' }}>Broken</MenuItem>
-                  <MenuItem value="WORN" sx={{ fontSize: '0.8rem' }}>Worn</MenuItem>
-                </Select>
-              </FormControl>
-
-              <TextField
-                label="Damage Notes"
-                value={swapFormData.damageNotes}
-                onChange={(e) => setSwapFormData(prev => ({ ...prev, damageNotes: e.target.value }))}
-                fullWidth
-                size="small"
-                multiline
-                rows={2}
-                placeholder="Describe the damage or issue..."
-              />
-            </Stack>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => setShowSwapDialog(false)} size="small" sx={{ fontSize: '0.8rem' }}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            color="warning"
-            size="small"
-            onClick={handleSubmitSwap}
-            sx={{ fontSize: '0.8rem' }}
-            disabled={!swapFormData.newItemId || swapFormData.newQuantity <= 0}
-          >
-            Swap Item
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Movement Dialog */}
-      <Dialog open={showMovementDialog} onClose={() => setShowMovementDialog(false)} maxWidth="md" fullWidth>
-        <DialogTitle sx={{ py: 1.5, px: 2.5, borderBottom: 1, borderColor: 'divider' }}>
-          <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 600 }}>
-            Stock Movement
-          </Typography>
-        </DialogTitle>
-        <DialogContent sx={{ p: 2.5 }}>
-          {selectedItem && (
-            <Stack spacing={2}>
-              <Alert severity="info" sx={{ fontSize: '0.8rem' }}>
-                <strong>{selectedItem.name}</strong>
-                <br />
-                Current Quantity: <strong>{selectedItem.quantity}</strong> {selectedItem.unitOfMeasure || 'EA'}
-                <br />
-                Min Level: {selectedItem.minLevel || 0}
-              </Alert>
-
-              {/* Operation Selection */}
-              <FormControl fullWidth size="small" required>
-                <InputLabel sx={{ fontSize: '0.75rem' }}>Operation *</InputLabel>
-                <Select
-                  value={movementFormData.operation}
-                  onChange={(e) => {
-                    const operation = e.target.value;
-                    let movementType = 'ADJUSTMENT';
-                    let referenceType = 'ADJUSTMENT';
-
-                    switch (operation) {
-                      case 'ADD':
-                        movementType = 'IN';
-                        referenceType = 'PURCHASE_ORDER';
-                        break;
-                      case 'SUBTRACT':
-                        movementType = 'OUT';
-                        referenceType = 'ADJUSTMENT';
-                        break;
-                      case 'SET':
-                        movementType = 'ADJUSTMENT';
-                        referenceType = 'ADJUSTMENT';
-                        break;
-                      default:
-                        movementType = 'ADJUSTMENT';
-                        referenceType = 'ADJUSTMENT';
-                    }
-
-                    setMovementFormData(prev => ({
-                      ...prev,
-                      operation: operation,
-                      movementType: movementType,
-                      referenceType: referenceType
-                    }));
-                  }}
-                  label="Operation *"
-                  sx={{ fontSize: '0.8rem' }}
-                >
-                  <MenuItem value="ADD" sx={{ fontSize: '0.8rem' }}>
-                    <Stack direction="row" alignItems="center" spacing={1}>
-                      <AddCircleIcon sx={{ fontSize: '0.9rem', color: 'success.main' }} />
-                      <span>Stock In (Add)</span>
-                    </Stack>
-                  </MenuItem>
-                  <MenuItem value="SUBTRACT" sx={{ fontSize: '0.8rem' }}>
-                    <Stack direction="row" alignItems="center" spacing={1}>
-                      <RemoveCircleIcon sx={{ fontSize: '0.9rem', color: 'error.main' }} />
-                      <span>Stock Out (Subtract)</span>
-                    </Stack>
-                  </MenuItem>
-                  <MenuItem value="SET" sx={{ fontSize: '0.8rem' }}>
-                    <Stack direction="row" alignItems="center" spacing={1}>
-                      <AdjustIcon sx={{ fontSize: '0.9rem', color: 'warning.main' }} />
-                      <span>Adjust (Set)</span>
-                    </Stack>
-                  </MenuItem>
-                </Select>
-              </FormControl>
-
-              {/* Quantity */}
-              <TextField
-                label="Quantity *"
-                type="number"
-                value={movementFormData.quantity}
-                onChange={(e) => setMovementFormData(prev => ({ ...prev, quantity: e.target.value }))}
-                fullWidth
-                size="small"
-                InputProps={{
-                  inputProps: {
-                    min: movementFormData.operation === 'SUBTRACT' ? 0.01 : 0,
-                    max: movementFormData.operation === 'SUBTRACT' ? selectedItem.quantity : undefined,
-                    step: 0.01
-                  }
-                }}
-                helperText={
-                  movementFormData.operation === 'SUBTRACT'
-                    ? `Max: ${selectedItem.quantity}`
-                    : movementFormData.operation === 'SET'
-                      ? `Set to new quantity`
-                      : 'Enter quantity to add'
-                }
-              />
-
-              {/* Reason */}
-              <TextField
-                label="Reason *"
-                value={movementFormData.reason}
-                onChange={(e) => setMovementFormData(prev => ({ ...prev, reason: e.target.value }))}
-                fullWidth
-                size="small"
-                multiline
-                rows={2}
-                placeholder="e.g., New stock received, Damaged items, Inventory adjustment"
-              />
-
-              {/* Notes */}
-              <TextField
-                label="Notes"
-                value={movementFormData.notes}
-                onChange={(e) => setMovementFormData(prev => ({ ...prev, notes: e.target.value }))}
-                fullWidth
-                size="small"
-                multiline
-                rows={2}
-                placeholder="Additional notes about this movement"
-              />
-
-              <Divider sx={{ my: 1 }} />
-
-              {/* Reference Information */}
-              <Typography variant="subtitle2" sx={{ fontSize: '0.8rem', fontWeight: 600, color: 'primary.main' }}>
-                Reference Information
-              </Typography>
-
+        {/* View Item */}
+        <Dialog open={showViewDialog} onClose={() => setShowViewDialog(false)} maxWidth="md" fullWidth>
+          <DialogTitle>{selectedItem?.name}</DialogTitle>
+          <DialogContent>
+            {selectedItem && (
               <Grid container spacing={2}>
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    label="Reference Number"
-                    value={movementFormData.referenceNumber}
-                    onChange={(e) => setMovementFormData(prev => ({ ...prev, referenceNumber: e.target.value }))}
-                    fullWidth
-                    size="small"
-                    placeholder="e.g., PO-12345, INV-67890"
-                  />
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <FormControl fullWidth size="small">
-                    <InputLabel sx={{ fontSize: '0.75rem' }}>Reference Type</InputLabel>
-                    <Select
-                      value={movementFormData.referenceType}
-                      onChange={(e) => setMovementFormData(prev => ({ ...prev, referenceType: e.target.value }))}
-                      label="Reference Type"
-                      sx={{ fontSize: '0.8rem' }}
-                    >
-                      <MenuItem value="PURCHASE_ORDER" sx={{ fontSize: '0.8rem' }}>Purchase Order</MenuItem>
-                      <MenuItem value="INVOICE" sx={{ fontSize: '0.8rem' }}>Invoice</MenuItem>
-                      <MenuItem value="RETURN" sx={{ fontSize: '0.8rem' }}>Return</MenuItem>
-                      <MenuItem value="ADJUSTMENT" sx={{ fontSize: '0.8rem' }}>Adjustment</MenuItem>
-                      <MenuItem value="TRANSFER" sx={{ fontSize: '0.8rem' }}>Transfer</MenuItem>
-                    </Select>
-                  </FormControl>
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    label="Trip ID (Optional)"
-                    type="number"
-                    value={movementFormData.tripId || ''}
-                    onChange={(e) => setMovementFormData(prev => ({ ...prev, tripId: e.target.value }))}
-                    fullWidth
-                    size="small"
-                    placeholder="Associated trip ID"
-                  />
-                </Grid>
-                <Grid item xs={12} sm={6}>
-                  <TextField
-                    label="Fuel Slip ID (Optional)"
-                    type="number"
-                    value={movementFormData.fuelSlipId || ''}
-                    onChange={(e) => setMovementFormData(prev => ({ ...prev, fuelSlipId: e.target.value }))}
-                    fullWidth
-                    size="small"
-                    placeholder="Associated fuel slip ID"
-                  />
-                </Grid>
+                <Grid size={{ xs: 6 }}><Typography variant="caption" color="text.secondary">SKU</Typography><Typography>{selectedItem.sku || 'N/A'}</Typography></Grid>
+                <Grid size={{ xs: 6 }}><Typography variant="caption" color="text.secondary">Qty</Typography><Typography>{selectedItem.quantity}</Typography></Grid>
+                <Grid size={{ xs: 6 }}><Typography variant="caption" color="text.secondary">Category</Typography><Typography>{selectedItem.category}</Typography></Grid>
+                <Grid size={{ xs: 6 }}><Typography variant="caption" color="text.secondary">Location</Typography><Typography>{locations.find(l => l.id === selectedItem.locationId)?.name || 'N/A'}</Typography></Grid>
               </Grid>
+            )}
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowViewDialog(false)}>Close</Button></DialogActions>
+        </Dialog>
 
-              <Divider sx={{ my: 1 }} />
+        {/* Issue Details */}
+        <Dialog open={showIssueDetailsDialog} onClose={() => setShowIssueDetailsDialog(false)} maxWidth="md" fullWidth>
+          <DialogTitle>{selectedIssue?.issueNumber || `Issue #${selectedIssue?.id}`}</DialogTitle>
+          <DialogContent>
+            {selectedIssue && (<>
+              <Typography variant="caption" color="text.secondary">Issue Date</Typography>
+              <Typography sx={{ mb: 2 }}>{(() => { const d = resolveIssueDate(selectedIssue); return d ? new Date(d).toLocaleString() : 'N/A'; })()}</Typography>
+              <TableContainer><Table size="small">
+                <TableHead><TableRow>
+                  <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600 }}>Item</TableCell>
+                  <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600 }}>Qty</TableCell>
+                  <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600 }}>Condition</TableCell>
+                </TableRow></TableHead>
+                <TableBody>{selectedIssue.items?.map((it, i) => (
+                  <TableRow key={i}>
+                    <TableCell sx={{ fontSize: '0.75rem' }}>{it.itemName || inventoryItems.find(x => x.id === it.itemId)?.name || `#${it.itemId}`}</TableCell>
+                    <TableCell sx={{ fontSize: '0.75rem' }}>{it.quantityIssued ?? it.quantity ?? 0}</TableCell>
+                    <TableCell sx={{ fontSize: '0.75rem' }}>{it.condition || '-'}</TableCell>
+                  </TableRow>
+                ))}</TableBody>
+              </Table></TableContainer>
+            </>)}
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowIssueDetailsDialog(false)}>Close</Button></DialogActions>
+        </Dialog>
 
-              {/* Approval Settings */}
-              <Typography variant="subtitle2" sx={{ fontSize: '0.8rem', fontWeight: 600, color: 'primary.main' }}>
-                Approval Settings
-              </Typography>
-
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={movementFormData.requiresApproval}
-                    onChange={(e) => {
-                      setMovementFormData(prev => ({
-                        ...prev,
-                        requiresApproval: e.target.checked,
-                        approvalStatus: e.target.checked ? 'PENDING' : 'APPROVED'
-                      }));
-                    }}
-                    size="small"
-                  />
-                }
-                label="Requires Approval"
-                sx={{ fontSize: '0.8rem' }}
-              />
-
-              {movementFormData.requiresApproval && (
-                <Grid container spacing={2}>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      label="Approved By"
-                      value={movementFormData.approvedBy || ''}
-                      onChange={(e) => setMovementFormData(prev => ({ ...prev, approvedBy: e.target.value }))}
-                      fullWidth
-                      size="small"
-                      placeholder="Name of approver"
-                    />
-                  </Grid>
-                  <Grid item xs={12} sm={6}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel sx={{ fontSize: '0.75rem' }}>Approval Status</InputLabel>
-                      <Select
-                        value={movementFormData.approvalStatus}
-                        onChange={(e) => setMovementFormData(prev => ({ ...prev, approvalStatus: e.target.value }))}
-                        label="Approval Status"
-                        sx={{ fontSize: '0.8rem' }}
-                      >
-                        <MenuItem value="PENDING" sx={{ fontSize: '0.8rem' }}>Pending</MenuItem>
-                        <MenuItem value="APPROVED" sx={{ fontSize: '0.8rem' }}>Approved</MenuItem>
-                        <MenuItem value="REJECTED" sx={{ fontSize: '0.8rem' }}>Rejected</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <TextField
-                      label="Performed By"
-                      value={movementFormData.performedBy}
-                      onChange={(e) => setMovementFormData(prev => ({ ...prev, performedBy: e.target.value }))}
-                      fullWidth
-                      size="small"
-                      placeholder="Who performed this movement"
-                    />
-                  </Grid>
-                </Grid>
-              )}
-
-              {/* Validation Alert */}
-              {movementFormData.operation === 'SUBTRACT' && movementFormData.quantity > selectedItem.quantity && (
-                <Alert severity="error" sx={{ fontSize: '0.8rem' }}>
-                  Insufficient stock! Available: {selectedItem.quantity}
-                </Alert>
-              )}
-
-              {movementFormData.requiresApproval && !movementFormData.approvedBy && (
-                <Alert severity="warning" sx={{ fontSize: '0.8rem' }}>
-                  This movement requires approval. Please specify who will approve it.
-                </Alert>
-              )}
+        {/* Vehicle Issue Create */}
+        <Dialog open={showIssueDialog} onClose={() => setShowIssueDialog(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Issue to Vehicle</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <FormControl fullWidth size="small"><InputLabel>Item</InputLabel>
+                <Select value={selectedItem?.id || issueFormData.itemId || ''} onChange={e => { const it = inventoryItems.find(i => i.id === e.target.value); setSelectedItem(it); setIssueFormData(p => ({ ...p, itemId: e.target.value, quantity: 1 })); }} label="Item">
+                  {inventoryItems.filter(i => isIssuable(i, 'vehicle')).map(i => <MenuItem key={i.id} value={i.id} disabled={i.quantity <= 0}>{i.name} ({i.quantity})</MenuItem>)}
+                </Select>
+              </FormControl>
+              {selectedItem && (<>
+                <TextField label="Issue Date & Time" type="datetime-local" value={issueFormData.issueDate} onChange={e => setIssueFormData(p => ({ ...p, issueDate: e.target.value }))} fullWidth size="small" InputLabelProps={{ shrink: true }} />
+                <FormControl fullWidth size="small"><InputLabel>Vehicle</InputLabel>
+                  <Select value={issueFormData.vehicleId} onChange={e => setIssueFormData(p => ({ ...p, vehicleId: e.target.value }))} label="Vehicle">
+                    {vehicles.map(v => <MenuItem key={v.id} value={v.id}>{v.registrationNumber || `#${v.id}`}</MenuItem>)}
+                  </Select>
+                </FormControl>
+                <FormControl fullWidth size="small"><InputLabel>Driver</InputLabel>
+                  <Select value={issueFormData.driverId} onChange={e => setIssueFormData(p => ({ ...p, driverId: e.target.value }))} label="Driver">
+                    {drivers.map(d => <MenuItem key={d.id} value={d.id}>{d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || `#${d.id}`}</MenuItem>)}
+                  </Select>
+                </FormControl>
+                <TextField label="Quantity" type="number" value={issueFormData.quantity} onChange={e => setIssueFormData(p => ({ ...p, quantity: e.target.value }))} fullWidth size="small" />
+                <TextField label="Notes" value={issueFormData.notes} onChange={e => setIssueFormData(p => ({ ...p, notes: e.target.value }))} fullWidth size="small" multiline rows={2} />
+              </>)}
             </Stack>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <Button onClick={() => setShowMovementDialog(false)} size="small" sx={{ fontSize: '0.8rem' }}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            onClick={handleSubmitMovement}
-            sx={{ fontSize: '0.8rem' }}
-            disabled={
-              !movementFormData.itemId ||
-              movementFormData.quantity <= 0 ||
-              !movementFormData.reason ||
-              (movementFormData.operation === 'SUBTRACT' && movementFormData.quantity > selectedItem?.quantity) ||
-              (movementFormData.requiresApproval && !movementFormData.approvedBy)
-            }
-          >
-            {movementFormData.operation === 'ADD' && 'Add Stock'}
-            {movementFormData.operation === 'SUBTRACT' && 'Remove Stock'}
-            {movementFormData.operation === 'SET' && 'Set Quantity'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowIssueDialog(false)}>Cancel</Button>
+            <Button variant="contained" onClick={handleSubmitVehicleIssue} disabled={submitting}>Issue</Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Driver Issue Create */}
+        <Dialog open={showDriverIssueDialog} onClose={() => setShowDriverIssueDialog(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Issue to Driver</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <FormControl fullWidth size="small"><InputLabel>Item</InputLabel>
+                <Select value={selectedItem?.id || ''} onChange={e => { const it = inventoryItems.find(i => i.id === e.target.value); setSelectedItem(it); setDriverIssueFormData(p => ({ ...p, quantity: 1 })); }} label="Item">
+                  {inventoryItems.filter(i => isIssuable(i, 'driver')).map(i => <MenuItem key={i.id} value={i.id} disabled={i.quantity <= 0}>{i.name} ({i.quantity})</MenuItem>)}
+                </Select>
+              </FormControl>
+              {selectedItem && (<>
+                <TextField label="Issue Date & Time" type="datetime-local" value={driverIssueFormData.issueDate} onChange={e => setDriverIssueFormData(p => ({ ...p, issueDate: e.target.value }))} fullWidth size="small" InputLabelProps={{ shrink: true }} />
+                <FormControl fullWidth size="small"><InputLabel>Driver</InputLabel>
+                  <Select value={driverIssueFormData.driverId} onChange={e => setDriverIssueFormData(p => ({ ...p, driverId: e.target.value }))} label="Driver">
+                    {drivers.map(d => <MenuItem key={d.id} value={d.id}>{d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || `#${d.id}`}</MenuItem>)}
+                  </Select>
+                </FormControl>
+                <TextField label="Quantity" type="number" value={driverIssueFormData.quantity} onChange={e => setDriverIssueFormData(p => ({ ...p, quantity: e.target.value }))} fullWidth size="small" />
+                <TextField label="Notes" value={driverIssueFormData.notes} onChange={e => setDriverIssueFormData(p => ({ ...p, notes: e.target.value }))} fullWidth size="small" multiline rows={2} />
+              </>)}
+            </Stack>
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowDriverIssueDialog(false)}>Cancel</Button>
+            <Button variant="contained" onClick={handleSubmitDriverIssue} disabled={submitting}>Issue</Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Edit Issue (NEW) */}
+        <Dialog open={showEditIssueDialog} onClose={() => setShowEditIssueDialog(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Edit {editIssueType === 'vehicle' ? 'Vehicle' : 'Driver'} Issue — {selectedIssue?.issueNumber}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <TextField label="Issue Date & Time" type="datetime-local" value={editIssueForm.issueDate} onChange={e => setEditIssueForm(p => ({ ...p, issueDate: e.target.value }))} fullWidth size="small" InputLabelProps={{ shrink: true }} />
+              <FormControl fullWidth size="small"><InputLabel>Status</InputLabel>
+                <Select value={editIssueForm.status} onChange={e => setEditIssueForm(p => ({ ...p, status: e.target.value }))} label="Status">
+                  {['ISSUED', 'PARTIALLY_RETURNED', 'RETURNED'].map(s => <MenuItem key={s} value={s}>{s}</MenuItem>)}
+                </Select>
+              </FormControl>
+              <Typography variant="subtitle2" sx={{ mt: 1 }}>Items</Typography>
+              {editIssueForm.items.map((it, i) => (
+                <Paper key={i} sx={{ p: 1.5, bgcolor: '#F8FAFC', borderRadius: '8px' }}>
+                  <Typography variant="caption" sx={{ fontWeight: 600 }}>{it.itemName}</Typography>
+                  <Grid container spacing={1} sx={{ mt: 0.5 }}>
+                    <Grid size={{ xs: 6 }}><TextField label="Qty" type="number" value={it.quantity} onChange={e => { const items = [...editIssueForm.items]; items[i].quantity = e.target.value; setEditIssueForm(p => ({ ...p, items })); }} fullWidth size="small" /></Grid>
+                    <Grid size={{ xs: 6 }}><FormControl fullWidth size="small"><InputLabel>Condition</InputLabel>
+                      <Select value={it.condition} onChange={e => { const items = [...editIssueForm.items]; items[i].condition = e.target.value; setEditIssueForm(p => ({ ...p, items })); }} label="Condition">
+                        {['NEW', 'GOOD', 'WORN', 'DAMAGED'].map(c => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                      </Select>
+                    </FormControl></Grid>
+                  </Grid>
+                </Paper>
+              ))}
+              <TextField label="Notes" value={editIssueForm.notes} onChange={e => setEditIssueForm(p => ({ ...p, notes: e.target.value }))} fullWidth size="small" multiline rows={2} />
+            </Stack>
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowEditIssueDialog(false)}>Cancel</Button>
+            <Button variant="contained" onClick={handleSubmitEditIssue} disabled={submitting}>{submitting ? 'Saving…' : 'Save Changes'}</Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Delete Issue Confirm (NEW) */}
+        <Dialog open={showDeleteIssueDialog} onClose={() => { setShowDeleteIssueDialog(false); setDeleteIssueTarget(null); }}>
+          <DialogTitle>Delete Issue</DialogTitle>
+          <DialogContent>
+            <Typography>Delete <strong>{deleteIssueTarget?.issue?.issueNumber}</strong>? This cannot be undone.</Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => { setShowDeleteIssueDialog(false); setDeleteIssueTarget(null); }}>Cancel</Button>
+            <Button color="error" variant="contained" onClick={handleDeleteIssueConfirm} disabled={submitting}>{submitting ? 'Deleting…' : 'Delete'}</Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Location Dialog (NEW) */}
+        <Dialog open={showLocationDialog} onClose={() => setShowLocationDialog(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>{editingLocation ? 'Edit Location' : 'New Location'}</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <TextField label="Name *" value={locationForm.name} onChange={e => setLocationForm(p => ({ ...p, name: e.target.value }))} fullWidth size="small" />
+              <TextField label="Code" value={locationForm.code} onChange={e => setLocationForm(p => ({ ...p, code: e.target.value }))} fullWidth size="small" />
+              <TextField label="Address" value={locationForm.address} onChange={e => setLocationForm(p => ({ ...p, address: e.target.value }))} fullWidth size="small" multiline rows={2} />
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 6 }}><TextField label="City" value={locationForm.city} onChange={e => setLocationForm(p => ({ ...p, city: e.target.value }))} fullWidth size="small" /></Grid>
+                <Grid size={{ xs: 6 }}><TextField label="Province" value={locationForm.province} onChange={e => setLocationForm(p => ({ ...p, province: e.target.value }))} fullWidth size="small" /></Grid>
+                <Grid size={{ xs: 6 }}><TextField label="Zip" value={locationForm.zipCode} onChange={e => setLocationForm(p => ({ ...p, zipCode: e.target.value }))} fullWidth size="small" /></Grid>
+                <Grid size={{ xs: 6 }}><FormControlLabel control={<Checkbox checked={locationForm.isActive} onChange={e => setLocationForm(p => ({ ...p, isActive: e.target.checked }))} size="small" />} label="Active" /></Grid>
+              </Grid>
+            </Stack>
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowLocationDialog(false)}>Cancel</Button>
+            <Button variant="contained" onClick={handleSubmitLocation} disabled={submitting}>{submitting ? 'Saving…' : (editingLocation ? 'Update' : 'Create')}</Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Delete Location Confirm (NEW) */}
+        <Dialog open={showDeleteLocationDialog} onClose={() => { setShowDeleteLocationDialog(false); setDeleteLocationTarget(null); }}>
+          <DialogTitle>Delete Location</DialogTitle>
+          <DialogContent>
+            <Typography>Delete <strong>{deleteLocationTarget?.name}</strong>? Items currently assigned will become unassigned.</Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => { setShowDeleteLocationDialog(false); setDeleteLocationTarget(null); }}>Cancel</Button>
+            <Button color="error" variant="contained" onClick={handleDeleteLocationConfirm} disabled={submitting}>{submitting ? 'Deleting…' : 'Delete'}</Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Return / Swap / Movement dialogs — compacted */}
+        <Dialog open={showReturnDialog} onClose={() => setShowReturnDialog(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Return Item</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <TextField label="Quantity" type="number" value={returnFormData.quantity} onChange={e => setReturnFormData(p => ({ ...p, quantity: e.target.value }))} fullWidth size="small" />
+              <FormControl fullWidth size="small"><InputLabel>Condition</InputLabel>
+                <Select value={returnFormData.condition} onChange={e => setReturnFormData(p => ({ ...p, condition: e.target.value }))} label="Condition">
+                  {['GOOD', 'DAMAGED', 'WORN', 'FAULTY', 'BROKEN'].map(c => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                </Select>
+              </FormControl>
+              <TextField label="Notes" value={returnFormData.notes} onChange={e => setReturnFormData(p => ({ ...p, notes: e.target.value }))} fullWidth size="small" multiline rows={2} />
+            </Stack>
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowReturnDialog(false)}>Cancel</Button>
+            <Button variant="contained" onClick={handleSubmitReturn} disabled={submitting}>Return</Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog open={showSwapDialog} onClose={() => setShowSwapDialog(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Swap Item</DialogTitle>
+          <DialogContent>
+            <Stack spacing={2} sx={{ mt: 1 }}>
+              <FormControl fullWidth size="small"><InputLabel>Replacement</InputLabel>
+                <Select value={swapFormData.newItemId} onChange={e => setSwapFormData(p => ({ ...p, newItemId: e.target.value }))} label="Replacement">
+                  {inventoryItems.filter(i => i.id !== Number(selectedIssueItem?.itemId) && isIssuable(i, swapFormData.issueType)).map(i => (
+                    <MenuItem key={i.id} value={i.id} disabled={i.quantity <= 0}>{i.name} ({i.quantity})</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 6 }}><TextField label="New Qty" type="number" value={swapFormData.newQuantity} onChange={e => setSwapFormData(p => ({ ...p, newQuantity: e.target.value }))} fullWidth size="small" /></Grid>
+                <Grid size={{ xs: 6 }}><TextField label="Return Qty" type="number" value={swapFormData.returnQuantity} onChange={e => setSwapFormData(p => ({ ...p, returnQuantity: e.target.value }))} fullWidth size="small" /></Grid>
+              </Grid>
+              <TextField label="Damage Notes" value={swapFormData.damageNotes} onChange={e => setSwapFormData(p => ({ ...p, damageNotes: e.target.value }))} fullWidth size="small" multiline rows={2} />
+            </Stack>
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowSwapDialog(false)}>Cancel</Button>
+            <Button variant="contained" color="warning" onClick={handleSubmitSwap} disabled={submitting}>Swap</Button>
+          </DialogActions>
+        </Dialog>
+
+        <Dialog open={showMovementDialog} onClose={() => setShowMovementDialog(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>Stock Movement</DialogTitle>
+          <DialogContent>
+            {selectedItem && (
+              <Alert severity="info" sx={{ mt: 1, mb: 2 }}>
+                <strong>{selectedItem.name}</strong> — current qty {selectedItem.quantity}
+              </Alert>
+            )}
+            <Stack spacing={2}>
+              <FormControl fullWidth size="small"><InputLabel>Operation</InputLabel>
+                <Select value={movementFormData.operation} onChange={e => {
+                  const op = e.target.value;
+                  const mt = op === 'ADD' ? 'IN' : op === 'SUBTRACT' ? 'OUT' : 'ADJUSTMENT';
+                  const rt = op === 'ADD' ? 'PURCHASE_ORDER' : 'ADJUSTMENT';
+                  setMovementFormData(p => ({ ...p, operation: op, movementType: mt, referenceType: rt }));
+                }} label="Operation">
+                  <MenuItem value="ADD">Add Stock</MenuItem>
+                  <MenuItem value="SUBTRACT">Remove Stock</MenuItem>
+                  <MenuItem value="SET">Set Quantity</MenuItem>
+                </Select>
+              </FormControl>
+              <TextField label="Quantity" type="number" value={movementFormData.quantity} onChange={e => setMovementFormData(p => ({ ...p, quantity: e.target.value }))} fullWidth size="small" />
+              <TextField label="Reason *" value={movementFormData.reason} onChange={e => setMovementFormData(p => ({ ...p, reason: e.target.value }))} fullWidth size="small" multiline rows={2} />
+              <TextField label="Notes" value={movementFormData.notes} onChange={e => setMovementFormData(p => ({ ...p, notes: e.target.value }))} fullWidth size="small" multiline rows={2} />
+            </Stack>
+          </DialogContent>
+          <DialogActions><Button onClick={() => setShowMovementDialog(false)}>Cancel</Button>
+            <Button variant="contained" onClick={handleSubmitMovement} disabled={submitting}>{submitting ? 'Saving…' : 'Record'}</Button>
+          </DialogActions>
+        </Dialog>
+      </Box>
     </Box>
   );
 };

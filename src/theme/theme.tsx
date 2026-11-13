@@ -29,8 +29,7 @@ function getCurrentTheme(): Theme {
 
 function isThemeStyleSheet(styleSheet, theme: Theme) {
   const themeMarker = `${themePrefix}${theme}`;
-  // eslint-disable-next-line no-undef
-  if(process.env.NODE_ENV === 'production') {
+  if (import.meta.env.PROD) {
     return styleSheet?.href?.includes(`${themeMarker}`);
   } else {
     const rules = Array.from<CSSStyleRule>(styleSheet.cssRules);

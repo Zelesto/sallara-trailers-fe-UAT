@@ -6,45 +6,121 @@ import TripNoticeWizard from '../components/TripNoticeWizard';
 import TripForm from './TripForm';
 import TripMetricsForm from './TripMetricsForm';
 import TripDetails from './TripDetails';
+import ExportButton from '../components/ExportButton';
 
 import {
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper,
-  Typography, CircularProgress, Box, Select, MenuItem, FormControl, InputLabel,
-  Chip, IconButton, Button, Card, CardContent, Tooltip,
-  TablePagination, TextField, Alert, Stack, Popover, Divider,
-  Avatar, LinearProgress, Badge, Collapse, Fade, Grow,
+  Box,
+  Typography,
+  Paper,
   Grid,
+  Card,
+  CardContent,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TablePagination,
+  Chip,
+  IconButton,
+  Button,
+  Tooltip,
+  TextField,
+  InputAdornment,
+  Select,
+  MenuItem,
+  FormControl,
+  InputLabel,
+  Stack,
+  Alert,
+  CircularProgress,
+  Divider,
+  Avatar,
+  Badge,
+  Popover,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  DialogContentText,
 } from '@mui/material';
-
 import {
-  Add, Edit, Delete, Visibility, CheckCircle, Refresh,
-  Search as SearchIcon, Dashboard, PlayArrow, Stop,
-  Warning as WarningIcon, LocationCity,
-  Person as PersonIcon, Business as BusinessIcon,
-  Receipt, Assignment, DirectionsCar,
-  ArrowBack, Close, FilterList, Clear,
-  Route as RouteIcon, CalendarToday, Speed, LocalGasStation,
-  Star, StarBorder, MoreVert, Download, Print,
+  Add as AddIcon,
+  Search as SearchIcon,
+  Edit as EditIcon,
+  Delete as DeleteIcon,
+  Visibility as ViewIcon,
+  Refresh as RefreshIcon,
+  FileDownload as ExportIcon,
+  DirectionsCar,
+  Person as PersonIcon,
+  LocationOn,
+  Schedule as ScheduleIcon,
+  CheckCircle as CheckCircleIcon,
+  Cancel as CancelIcon,
+  Pending as PendingIcon,
+  PlayArrow as PlayArrowIcon,
+  Stop as StopIcon,
+  Warning as WarningIcon,
+  Dashboard as DashboardIcon,
+  Route as RouteIcon,
+  Close as CloseIcon,
+  FilterList as FilterListIcon,
+  Clear as ClearIcon,
+  LocationCity,
+  Star,
+  StarBorder,
+  TrendingUp,
+  TrendingDown,
+  Speed as SpeedIcon,
+  LocalGasStation,
 } from '@mui/icons-material';
 
-/* ============================================================
-   CONSTANTS & CONFIGURATIONS
-   ============================================================ */
+import {
+  TRIP_STATUSES,
+  TRIP_STATUS_OPTIONS,
+  TRIP_STATUS_CONFIG,
+  getColor,
+  getColorBg,
+} from '../constants/tripConstants';
 
-export const STATUS_CONFIG = {
-  DRAFT: { color: '#9e9e9e', bgColor: '#f5f5f5', label: 'Draft', icon: '✏️' },
-  PLANNED: { color: '#0288d1', bgColor: '#e3f2fd', label: 'Planned', icon: '📅' },
-  ASSIGNED: { color: '#7b1fa2', bgColor: '#f3e5f5', label: 'Assigned', icon: '👤' },
-  IN_PROGRESS: { color: '#ed6c02', bgColor: '#fff3e0', label: 'In Progress', icon: '🚚' },
-  ACTIVE: { color: '#2e7d32', bgColor: '#e8f5e8', label: 'Active', icon: '✅' },
-  PENDING: { color: '#ff9800', bgColor: '#fff3e0', label: 'Pending', icon: '⏳' },
-  COMPLETED: { color: '#0097a7', bgColor: '#e0f7fa', label: 'Completed', icon: '🏁' },
-  CANCELLED: { color: '#d32f2f', bgColor: '#ffebee', label: 'Cancelled', icon: '❌' },
-  CLOSED: { color: '#5d4037', bgColor: '#efebe9', label: 'Closed', icon: '🔒' },
-  FINALIZED: { color: '#388e3c', bgColor: '#e8f5e8', label: 'Finalized', icon: '📊' }
+const STATUS_CONFIG = Object.fromEntries(
+  TRIP_STATUSES.map(item => [item.code, {
+    color: item.color || '#9e9e9e',
+    bgColor: item.color ? `${item.color}20` : '#f5f5f5',
+    label: item.displayName,
+    icon: item.icon || '📋'
+  }])
+);
+
+// ============================================================
+// UTILITY FUNCTIONS
+// ============================================================
+
+const formatCurrency = (amount) => {
+  if (amount === null || amount === undefined || isNaN(amount)) return 'R 0.00';
+  const numAmount = typeof amount === 'string' ? parseFloat(amount) : amount;
+  return new Intl.NumberFormat('en-ZA', {
+    style: 'currency',
+    currency: 'ZAR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(numAmount);
 };
 
-export const STATUS_OPTIONS = Object.keys(STATUS_CONFIG);
+const formatNumber = (num, decimals = 0) => {
+  if (num === null || num === undefined || isNaN(num)) return '0';
+  const number = typeof num === 'string' ? parseFloat(num) : num;
+  return new Intl.NumberFormat('en-ZA', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(number);
+};
+
+// ============================================================
+// STATUS CONFIG
+// ============================================================
 
 const STATUS_KEYS = {
   CAN_START: ['PLANNED', 'ASSIGNED', 'DRAFT'],
@@ -52,13 +128,129 @@ const STATUS_KEYS = {
   CAN_REPORT_INCIDENT: ['IN_PROGRESS', 'ACTIVE'],
   CAN_FINALIZE: ['COMPLETED'],
   CAN_EDIT: ['DRAFT', 'PLANNED', 'ASSIGNED', 'IN_PROGRESS', 'ACTIVE', 'PENDING'],
-  CAN_DELETE: ['DRAFT', 'PLANNED', 'ASSIGNED', 'PENDING']
+  // Agreed rule: only trips that have not progressed may be deleted (backend enforces the same).
+  CAN_DELETE: ['DRAFT', 'PLANNED'],
+  // Everything else that is still open is CANCELLED instead, so history/links are kept.
+  CAN_CANCEL: ['PENDING', 'ASSIGNED', 'IN_PROGRESS', 'ACTIVE', 'ON_HOLD'],
+  CAN_METRICS: ['IN_PROGRESS', 'ACTIVE', 'COMPLETED', 'FINALIZED'],
 };
 
-/* ============================================================
-   UI COMPONENTS
-   ============================================================ */
+// ============================================================
+// STAT CARD COMPONENT
+// ============================================================
+const StatCard = React.memo(({
+  title,
+  value,
+  icon: Icon,
+  color = 'primary',
+  subtitle,
+  loading = false,
+}) => {
+  const iconColor = getColor(color);
+  const bgColor = getColorBg(color);
+  const SafeIcon = Icon || DashboardIcon;
 
+  return (
+    <Card
+      sx={{
+        bgcolor: '#FFFFFF',
+        borderRadius: { xs: '12px', sm: '14px', md: '16px' },
+        border: '1px solid #ECECEC',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        height: '100%',
+        width: '100%',
+        position: 'relative',
+        overflow: 'visible',
+        '&:hover': {
+          transform: 'translateY(-4px)',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.1)',
+          borderColor: iconColor,
+        },
+      }}
+    >
+      <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 2.5 } }}>
+        {loading && (
+          <Box sx={{ position: 'absolute', top: 12, right: 12, zIndex: 1 }}>
+            <CircularProgress size={16} thickness={4} />
+          </Box>
+        )}
+
+        <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography
+              variant="caption"
+              sx={{
+                color: '#6B7280',
+                fontWeight: 600,
+                textTransform: 'uppercase',
+                fontSize: { xs: '0.55rem', sm: '0.6rem', md: '0.65rem' },
+                letterSpacing: '0.5px',
+                display: 'block',
+                opacity: loading ? 0.7 : 1,
+                mb: 0.25,
+              }}
+            >
+              {title}
+            </Typography>
+            
+            <Typography
+              variant="h4"
+              sx={{
+                fontWeight: 700,
+                color: '#111827',
+                fontSize: { xs: '1.2rem', sm: '1.4rem', md: '1.6rem', lg: '1.8rem' },
+                lineHeight: 1.2,
+                opacity: loading ? 0.7 : 1,
+              }}
+            >
+              {value || 0}
+            </Typography>
+            
+            {subtitle && (
+              <Typography
+                variant="caption"
+                sx={{
+                  color: '#6B7280',
+                  display: 'block',
+                  mt: 0.25,
+                  fontSize: { xs: '0.55rem', sm: '0.6rem', md: '0.65rem' },
+                  opacity: loading ? 0.7 : 1,
+                }}
+              >
+                {subtitle}
+              </Typography>
+            )}
+          </Box>
+
+          <Box
+            sx={{
+              bgcolor: bgColor,
+              borderRadius: { xs: '10px', sm: '12px', md: '14px' },
+              p: { xs: 1, sm: 1.25, md: 1.5 },
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              transition: 'all 0.3s ease',
+              '&:hover': {
+                transform: 'scale(1.05)',
+              },
+            }}
+          >
+            <SafeIcon sx={{ 
+              color: iconColor, 
+              fontSize: { xs: '1.2rem', sm: '1.4rem', md: '1.6rem', lg: '1.8rem' },
+            }} />
+          </Box>
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+});
+
+// ============================================================
+// STATUS CHIP
+// ============================================================
 const StatusChip = ({ status }) => {
   const config = STATUS_CONFIG[status] || STATUS_CONFIG.DRAFT;
   
@@ -67,20 +259,23 @@ const StatusChip = ({ status }) => {
       label={config.label}
       size="small"
       sx={{
-        backgroundColor: config.bgColor,
-        color: config.color,
+        backgroundColor: config.bgColor || '#F3F4F6',
+        color: config.color || '#6B7280',
         fontWeight: 600,
-        fontSize: '0.65rem',
-        height: 22,
-        border: `1px solid ${config.color}20`,
-        '& .MuiChip-label': { px: 1, py: 0.25 },
-        '& .MuiChip-icon': { fontSize: '0.8rem', ml: 0.5 }
+        fontSize: { xs: '0.5rem', sm: '0.6rem' },
+        height: { xs: 18, sm: 22 },
+        border: `1px solid ${(config.color || '#6B7280')}20`,
+        '& .MuiChip-label': { px: { xs: 0.75, sm: 1 }, py: 0.25 },
+        '& .MuiChip-icon': { fontSize: { xs: '0.6rem', sm: '0.7rem' }, ml: 0.5 }
       }}
       icon={<span>{config.icon}</span>}
     />
   );
 };
 
+// ============================================================
+// LOCATION DISPLAY
+// ============================================================
 const LocationDisplay = ({ city, zipCode, province, fullAddress, type }) => {
   const [anchorEl, setAnchorEl] = useState(null);
   const open = Boolean(anchorEl);
@@ -102,8 +297,8 @@ const LocationDisplay = ({ city, zipCode, province, fullAddress, type }) => {
         }}
       >
         <Stack direction="row" alignItems="center" spacing={0.25}>
-          <LocationCity sx={{ fontSize: 12, color: 'text.secondary' }} />
-          <Typography sx={{ fontSize: '0.75rem' }}>{displayCity}</Typography>
+          <LocationCity sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, color: '#6B7280' }} />
+          <Typography sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>{displayCity}</Typography>
         </Stack>
       </Box>
       
@@ -133,80 +328,59 @@ const LocationDisplay = ({ city, zipCode, province, fullAddress, type }) => {
 
 const InfoRow = ({ label, value }) => (
   <Box>
-    <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
+    <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem' }}>
       {label}
     </Typography>
-    <Typography variant="body2" sx={{ fontSize: '0.75rem', wordBreak: 'break-word' }}>
+    <Typography variant="body2" sx={{ fontSize: '0.7rem', wordBreak: 'break-word', fontWeight: 500 }}>
       {value}
     </Typography>
   </Box>
 );
 
-const StatCard = ({ title, value, subtitle, icon, color = '#4F46E5', loading }) => (
-  <Paper
-    elevation={0}
-    sx={{
-      p: 2,
-      borderRadius: '12px',
-      border: '1px solid #ECECEC',
-      backgroundColor: '#FFFFFF',
-      height: '100%',
-      transition: 'all 0.2s ease',
-      '&:hover': {
-        boxShadow: '0 4px 12px rgba(0,0,0,0.05)',
-        transform: 'translateY(-2px)',
-      },
-    }}
-  >
-    <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-      <Box>
-        <Typography variant="caption" sx={{ color: '#6B7280', fontWeight: 500, textTransform: 'uppercase', fontSize: '0.6rem', letterSpacing: '0.5px' }}>
-          {title}
-        </Typography>
-        <Typography variant="h5" sx={{ fontWeight: 700, color: '#111827', mt: 0.5 }}>
-          {value || 'N/A'}
-        </Typography>
-        {subtitle && (
-          <Typography variant="caption" sx={{ color: '#6B7280', display: 'block', mt: 0.5, fontSize: '0.65rem' }}>
-            {subtitle}
-          </Typography>
-        )}
-      </Box>
-      <Box
-        sx={{
-          bgcolor: `${color}15`,
-          borderRadius: '10px',
-          p: 1,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        {icon}
-      </Box>
-    </Stack>
-  </Paper>
-);
-
+// ============================================================
+// NOTIFICATION HOOK
+// ============================================================
 const useSimpleNotification = () => {
   const [notification, setNotification] = useState(null);
-  const showNotification = useCallback((message, type = 'info') => {
-    setNotification({ message, type });
-    const timer = setTimeout(() => setNotification(null), 3000);
-    return () => clearTimeout(timer);
+  const timerRef = useRef(null);
+
+  const clearNotification = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = null;
+    setNotification(null);
   }, []);
-  return { notification, showNotification };
+
+  const showNotification = useCallback((message, type = 'info') => {
+    // a new message replaces the old one and gets its own full display time
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setNotification({ message, type });
+    timerRef.current = setTimeout(() => setNotification(null), type === 'error' ? 6000 : 3000);
+  }, []);
+
+  useEffect(() => () => timerRef.current && clearTimeout(timerRef.current), []);
+
+  return { notification, showNotification, clearNotification };
 };
 
-/* ============================================================
-   MAIN COMPONENT
-   ============================================================ */
+// Builds the /api/trips query params from the screen filters (shared by list + export)
+const buildListParams = ({ search, status, city, customer }) => {
+  const params = {};
+  if (status && status !== 'all' && status !== 'undefined') params.status = status;
+  if (search) params.search = search;
+  if (city) params.city = city;
+  if (customer) params.customer = customer;
+  return params;
+};
 
+// ============================================================
+// MAIN COMPONENT
+// ============================================================
 function TripList() {
-  const { notification, showNotification } = useSimpleNotification();
+  const { notification, showNotification, clearNotification } = useSimpleNotification();
   
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [cityFilter, setCityFilter] = useState('');
@@ -220,7 +394,26 @@ function TripList() {
   const [selectedTripForNotice, setSelectedTripForNotice] = useState(null);
   const [pagination, setPagination] = useState({ page: 0, pageSize: 10, total: 0 });
   
+  // Delete Dialog
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Cancel Dialog
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+  
+  // End Trip Dialog
+  const [endDialogOpen, setEndDialogOpen] = useState(false);
+  const [endTripId, setEndTripId] = useState(null);
+  const [endOdometer, setEndOdometer] = useState('');
+  const [endTripDetails, setEndTripDetails] = useState(null);
+  const [endingTrip, setEndingTrip] = useState(false);
+
+  // Metrics cache for performance
+  const metricsCache = useRef({});
   const fetchTimerRef = useRef(null);
+  const skipFirstDebounce = useRef(true);
 
   const uniqueCities = useMemo(
     () => [...new Set(trips.map(t => t.originCity).filter(Boolean))],
@@ -232,31 +425,26 @@ function TripList() {
     [trips]
   );
 
-  // ✅ FIXED: fetchTrips with proper status handling
-  const fetchTrips = useCallback(async ({
-    page = 0,
-    size = pagination.pageSize,
-    search = searchText,
-    status = statusFilter,
-    city = cityFilter,
-    customer = customerFilter
+  // ============================================================
+  // FETCH TRIPS
+  // ============================================================
+  const fetchTrips = useCallback(async ({ 
+    page = 0, 
+    size = pagination.pageSize, 
+    search = searchText, 
+    status = statusFilter, 
+    city = cityFilter, 
+    customer = customerFilter 
   } = {}) => {
     setLoading(true);
+    setError(null);
     try {
       const params = {
         page: Number(page),
         size: Number(size),
         sort: 'id,desc',
+        ...buildListParams({ search, status, city, customer }),
       };
-      
-      // ✅ Only add status if it's not 'all' and has a value
-      if (status && status !== 'all' && status !== 'undefined') {
-        params.status = status;
-      }
-      
-      if (search) params.search = search;
-      if (city) params.city = city;
-      if (customer) params.customer = customer;
 
       console.log('📤 Fetching trips with params:', params);
 
@@ -269,18 +457,33 @@ function TripList() {
         contentLength: response.content?.length
       });
 
-      // ✅ DEBUG: Log first trip to check driver data
-      if (response.content && response.content.length > 0) {
-        console.log('🔍 First trip sample:', response.content[0]);
-        console.log('🔍 Driver data in first trip:', {
-          driver: response.content[0].driver,
-          driverId: response.content[0].driverId,
-          driverName: response.content[0].driverName,
-          assignedDriver: response.content[0].assignedDriver
+      // Fetch metrics for each trip with caching
+      const tripsWithMetrics = await Promise.all(
+        (response.content || []).map(async (trip) => {
+          if (metricsCache.current[trip.id]) {
+            return { ...trip, metrics: metricsCache.current[trip.id] };
+          }
+          try {
+            const metrics = await tripService.getTripMetrics(trip.id);
+            metricsCache.current[trip.id] = metrics;
+            return { ...trip, metrics };
+          } catch {
+            metricsCache.current[trip.id] = null;
+            return { ...trip, metrics: null };
+          }
+        })
+      );
+
+      if (tripsWithMetrics.length > 0) {
+        console.log('🔍 First trip with metrics:', {
+          id: tripsWithMetrics[0].id,
+          plannedDistance: tripsWithMetrics[0].plannedDistanceKm,
+          actualDistance: tripsWithMetrics[0].metrics?.totalDistanceKm,
+          hasMetrics: !!tripsWithMetrics[0].metrics
         });
       }
 
-      setTrips(response.content || []);
+      setTrips(tripsWithMetrics);
       setPagination({
         page: response.number ?? page,
         pageSize: response.size ?? size,
@@ -288,6 +491,7 @@ function TripList() {
       });
     } catch (err) {
       console.error('Error fetching trips:', err);
+      setError(err.message || 'Failed to load trips');
       showNotification('Failed to load trips', 'error');
       setTrips([]);
     } finally {
@@ -295,57 +499,120 @@ function TripList() {
     }
   }, [pagination.pageSize, searchText, statusFilter, cityFilter, customerFilter, showNotification]);
 
-
-  // ✅ FIXED: Initial fetch with no filters
+  // Initial fetch
   useEffect(() => {
     fetchTrips({ page: 0, status: 'all' });
   }, []);
 
-  // ✅ FIXED: Debounced filter changes
+  // Debounced filter changes (skipped on mount - the initial fetch above already ran)
   useEffect(() => {
+    if (skipFirstDebounce.current) {
+      skipFirstDebounce.current = false;
+      return undefined;
+    }
     if (fetchTimerRef.current) clearTimeout(fetchTimerRef.current);
     fetchTimerRef.current = setTimeout(() => fetchTrips({ page: 0 }), 400);
     return () => clearTimeout(fetchTimerRef.current);
   }, [searchText, statusFilter, cityFilter, customerFilter]);
 
-  // ✅ FIXED: handleStartTrip function (was missing)
+  // ============================================================
+  // ACTION HANDLERS
+  // ============================================================
+
   const handleStartTrip = (trip) => {
     if (!window.confirm(`Start trip #${trip.tripNumber}?`)) return;
     
     const startOdometer = prompt('Enter starting odometer reading (km):');
-    if (!startOdometer) return;
+    if (startOdometer === null || startOdometer.trim() === '') return;
+    const startOdo = parseFloat(startOdometer.replace(',', '.'));
+    if (!Number.isFinite(startOdo) || startOdo < 0) {
+      showNotification('Please enter a valid odometer reading (number of km).', 'error');
+      return;
+    }
 
-    tripService.startTrip(trip.id, { actualStartOdometer: parseFloat(startOdometer) })
+    tripService.startTrip(trip.id, { actualStartOdometer: startOdo })
       .then(() => {
         showNotification('Trip started successfully!', 'success');
+        metricsCache.current = {};
         fetchTrips({ page: pagination.page });
       })
       .catch(err => {
         console.error('Error starting trip:', err);
-        showNotification(err.message || 'Failed to start trip', 'error');
+        showNotification(err.userMessage || err.message || 'Failed to start trip', 'error');
       });
   };
 
-  const handleEndTrip = (trip) => {
-    if (!window.confirm(`End trip #${trip.tripNumber}?`)) return;
-    
-    const endOdometer = prompt('Enter ending odometer reading (km):');
-    if (!endOdometer) return;
+  // ============================================================
+  // END TRIP - FIXED with proper dialog
+  // ============================================================
+  
+  const handleOpenEndDialog = async (trip) => {
+    try {
+      // Fetch trip details to get start odometer
+      const tripDetails = await tripService.getTripById(trip.id);
+      setEndTripId(trip.id);
+      setEndTripDetails(tripDetails);
+      setEndOdometer('');
+      setEndDialogOpen(true);
+      setError(null);
+    } catch (err) {
+      console.error('Error fetching trip details:', err);
+      showNotification('Failed to load trip details', 'error');
+    }
+  };
 
-    const endReason = prompt('Enter end reason (optional):', 'COMPLETED');
+  const handleCloseEndDialog = () => {
+    setEndDialogOpen(false);
+    setEndTripId(null);
+    setEndTripDetails(null);
+    setEndOdometer('');
+    setError(null);
+  };
+
+  const handleEndTripConfirm = async () => {
+    if (!endTripId || !endTripDetails) return;
+
+    const endOdometerNum = parseFloat(endOdometer);
     
-    tripService.endTrip(trip.id, {
-      actualEndOdometer: parseFloat(endOdometer),
-      endReason: endReason || 'COMPLETED'
-    })
-      .then(() => {
-        showNotification('Trip ended successfully!', 'success');
-        fetchTrips({ page: pagination.page });
-      })
-      .catch(err => {
-        console.error('Error ending trip:', err);
-        showNotification(err.message || 'Failed to end trip', 'error');
-      });
+    // Validate input
+    if (isNaN(endOdometerNum) || endOdometerNum <= 0) {
+      setError('Please enter a valid odometer reading (positive number).');
+      return;
+    }
+    
+    // Validate against start odometer
+    const startOdometer = endTripDetails.actualStartOdometer;
+    if (startOdometer && endOdometerNum < startOdometer) {
+      setError(
+        `❌ End odometer (${endOdometerNum.toFixed(2)} km) cannot be less than start odometer (${startOdometer.toFixed(2)} km).\n\nPlease enter a valid ending odometer reading.`
+      );
+      return;
+    }
+
+    setEndingTrip(true);
+    setError(null);
+
+    try {
+      await tripService.endTrip(endTripId, endOdometerNum);
+      showNotification('Trip ended successfully!', 'success');
+      handleCloseEndDialog();
+      metricsCache.current = {};
+      fetchTrips({ page: pagination.page });
+    } catch (err) {
+      console.error('Error ending trip:', err);
+      let errorMessage = err.message || 'Failed to end trip';
+      if (err.response?.data?.detail) {
+        const detail = err.response.data.detail;
+        if (detail.includes('cannot be less than start odometer')) {
+          errorMessage = '❌ End odometer cannot be less than start odometer. Please check the reading.';
+        } else {
+          errorMessage = detail;
+        }
+      }
+      setError(errorMessage);
+    } finally {
+      setEndingTrip(false);
+    }
   };
 
   const handleOpenNoticeWizard = (trip) => {
@@ -359,10 +626,10 @@ function TripList() {
     fetchTrips({ page: pagination.page });
   };
 
-   const handleMetricsSuccess = () => {
+  const handleMetricsSuccess = () => {
     console.log('🔄 Metrics updated, refreshing trip list...');
     setShowMetricsModal(false);
-    // Force refresh with current page
+    metricsCache.current = {};
     setTimeout(() => {
       fetchTrips({ page: pagination.page });
       showNotification('Trip metrics updated successfully!', 'success');
@@ -391,27 +658,60 @@ function TripList() {
     try {
       await tripService.finalizeTrip(trip.id);
       showNotification('Trip finalized successfully!', 'success');
+      metricsCache.current = {};
       fetchTrips({ page: pagination.page });
     } catch (err) {
       console.error('Error finalizing trip:', err);
-      showNotification('Failed to finalize trip', 'error');
+      showNotification(err.userMessage || err.message || 'Failed to finalize trip', 'error');
     }
   };
 
-  const handleDeleteTrip = async (trip) => {
-    if (!window.confirm('Are you sure you want to delete this trip? This action cannot be undone.')) return;
-    
+  const handleDeleteClick = (trip) => {
+    setDeleteTarget(trip);
+    setDeleteDialogOpen(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await tripService.deleteTrip(trip.id);
-      showNotification('Trip deleted successfully', 'success');
+      await tripService.deleteTrip(deleteTarget.id);
+      setDeleteDialogOpen(false);
+      setDeleteTarget(null);
+      showNotification(`Trip ${deleteTarget.tripNumber || ''} deleted`, 'success');
+      metricsCache.current = {};
       fetchTrips({ page: 0 });
     } catch (err) {
       console.error('Error deleting trip:', err);
-      showNotification('Failed to delete trip', 'error');
+      // show the server's reason (e.g. status does not allow delete / no permission)
+      showNotification(err.userMessage || err.message || 'Failed to delete trip', 'error');
+    } finally {
+      setDeleting(false);
     }
   };
 
-  // ✅ FIXED: Clear filters resets to 'all'
+  const handleDeleteCancel = () => {
+    setDeleteDialogOpen(false);
+    setDeleteTarget(null);
+  };
+
+  const handleCancelTripConfirm = async () => {
+    if (!cancelTarget) return;
+    setCancelling(true);
+    try {
+      await tripService.cancelTrip(cancelTarget.id);
+      showNotification(`Trip ${cancelTarget.tripNumber || ''} cancelled`, 'success');
+      setCancelTarget(null);
+      metricsCache.current = {};
+      fetchTrips({ page: pagination.page });
+    } catch (err) {
+      console.error('Error cancelling trip:', err);
+      showNotification(err.userMessage || err.message || 'Failed to cancel trip', 'error');
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const handleClearFilters = () => {
     setSearchText('');
     setStatusFilter('all');
@@ -419,28 +719,17 @@ function TripList() {
     setCustomerFilter('');
   };
 
-   const handleModalClose = (callback) => () => {
+  const handleModalClose = (callback) => () => {
     callback();
-    // ✅ Force refresh after modal closes
     setTimeout(() => {
+      metricsCache.current = {};
       fetchTrips({ page: pagination.page });
     }, 300);
   };
 
- const getTripDisplay = (trip) => {
-    // DEBUG: Log trip for driver data
-    console.log('🔍 getTripDisplay - Trip:', {
-      id: trip.id,
-      tripNumber: trip.tripNumber,
-      driver: trip.driver,
-      driverId: trip.driverId,
-      driverName: trip.driverName,
-      assignedDriver: trip.assignedDriver
-    });
-
+  const getTripDisplay = (trip) => {
     let driverName = 'N/A';
     
-    // Check for nested driver object
     if (trip.driver) {
       if (trip.driver.firstName || trip.driver.lastName) {
         driverName = `${trip.driver.firstName || ''} ${trip.driver.lastName || ''}`.trim();
@@ -453,7 +742,6 @@ function TripList() {
       }
     }
     
-    // If no driver object, check for direct fields
     if (driverName === 'N/A' || !driverName) {
       driverName = trip.driverName || trip.driver_name || trip.assignedDriver || 'N/A';
     }
@@ -467,9 +755,60 @@ function TripList() {
       canReport: STATUS_KEYS.CAN_REPORT_INCIDENT.includes(trip.status),
       canFinalize: STATUS_KEYS.CAN_FINALIZE.includes(trip.status),
       canEdit: STATUS_KEYS.CAN_EDIT.includes(trip.status),
-      canDelete: STATUS_KEYS.CAN_DELETE.includes(trip.status)
+      canDelete: STATUS_KEYS.CAN_DELETE.includes(trip.status),
+      canCancel: STATUS_KEYS.CAN_CANCEL.includes(trip.status),
+      canMetrics: STATUS_KEYS.CAN_METRICS.includes(trip.status),
     };
   };
+
+  // ============================================================
+  // EXPORT (all trips matching the current filters, not just this page)
+  // ============================================================
+  const toNum = (v) => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const fmtDate = (d) => (d ? dayjs(d).format('YYYY-MM-DD') : '');
+
+  const exportColumns = [
+    { header: 'Trip #', value: (t) => t.tripNumber, width: 14 },
+    { header: 'Reference', value: (t) => t.referenceNumber, width: 14 },
+    { header: 'Status', value: (t) => STATUS_CONFIG[t.status]?.label || t.status, width: 14 },
+    { header: 'Customer', value: (t) => getTripDisplay(t).customerName, width: 24 },
+    { header: 'Vehicle', value: (t) => getTripDisplay(t).vehicleReg, width: 14 },
+    { header: 'Driver', value: (t) => getTripDisplay(t).driverName, width: 20 },
+    { header: 'Origin City', value: (t) => t.originCity, width: 16 },
+    { header: 'Origin Address', value: (t) => t.originLocation, width: 30 },
+    { header: 'Destination City', value: (t) => t.destinationCity, width: 16 },
+    { header: 'Destination Address', value: (t) => t.destinationLocation, width: 30 },
+    { header: 'Planned Distance (km)', value: (t) => toNum(t.plannedDistanceKm), type: 'number', decimals: 1 },
+    {
+      header: 'Actual Distance (km)',
+      value: (t) => toNum(metricsCache.current[t.id]?.totalDistanceKm ?? t.totalDistanceKm),
+      type: 'number',
+      decimals: 1,
+    },
+    { header: 'Planned Start', value: (t) => fmtDate(t.plannedStartDate), width: 12 },
+    { header: 'Planned End', value: (t) => fmtDate(t.plannedEndDate), width: 12 },
+    { header: 'Start Odometer', value: (t) => toNum(t.actualStartOdometer), type: 'number', decimals: 1 },
+    { header: 'End Odometer', value: (t) => toNum(t.actualEndOdometer), type: 'number', decimals: 1 },
+  ];
+
+  const exportSubtitle = [
+    statusFilter !== 'all' && `Status: ${STATUS_CONFIG[statusFilter]?.label || statusFilter}`,
+    searchText && `Search: "${searchText}"`,
+    cityFilter && `City: ${cityFilter}`,
+    customerFilter && `Customer: ${customerFilter}`,
+    `Exported ${dayjs().format('YYYY-MM-DD HH:mm')}`,
+  ]
+    .filter(Boolean)
+    .join('  •  ');
+
+  const fetchExportRows = () =>
+    tripService.fetchAllTrips(
+      buildListParams({ search: searchText, status: statusFilter, city: cityFilter, customer: customerFilter })
+    );
 
   const getTripCounts = useMemo(() => {
     const counts = { total: trips.length };
@@ -479,56 +818,143 @@ function TripList() {
     return counts;
   }, [trips]);
 
+  // ============================================================
+  // RENDER
+  // ============================================================
+  
   if (loading && trips.length === 0) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
+      <Box sx={{ 
+        bgcolor: '#F7F7FC', 
+        minHeight: '100vh',
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center'
+      }}>
         <CircularProgress size={40} />
+        <Typography sx={{ ml: 2, fontSize: '0.9rem' }}>Loading trips...</Typography>
       </Box>
     );
   }
 
   return (
-    <Box sx={{ bgcolor: '#F7F7FC', minHeight: '100vh', p: { xs: 2, md: 3 } }}>
-      <Box sx={{ maxWidth: '1440px', margin: '0 auto' }}>
+    <Box sx={{ 
+      bgcolor: '#F7F7FC', 
+      minHeight: '100vh',
+      height: '100%',
+      display: 'flex',
+      flexDirection: 'column',
+      p: { xs: 1.5, sm: 2, md: 2.5, lg: 3 },
+      width: '100%',
+      overflowX: 'hidden' 
+    }}>
+      <Box sx={{ 
+        maxWidth: '1600px', 
+        margin: '0 auto',
+        flex: 1,
+        width: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+      }}>
+        
+        {/* Notification */}
         {notification && (
           <Alert 
             severity={notification.type} 
             sx={{ mb: 2, borderRadius: '12px', fontSize: '0.8rem' }}
-            onClose={() => setNotification(null)}
+            onClose={clearNotification}
           >
             {notification.message}
           </Alert>
         )}
 
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 1 }}>
+        {/* Error Alert */}
+        {error && (
+          <Alert 
+            severity="error" 
+            sx={{ mb: 2, borderRadius: '12px', fontSize: '0.8rem', whiteSpace: 'pre-line' }}
+            onClose={() => setError(null)}
+          >
+            {error}
+          </Alert>
+        )}
+
+        {/* Header */}
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          justifyContent="space-between"
+          alignItems={{ xs: 'flex-start', sm: 'center' }}
+          mb={{ xs: 2, sm: 2.5, md: 3 }}
+          spacing={{ xs: 1, sm: 0 }}
+        >
           <Box>
-            <Typography variant="h5" fontWeight="700" sx={{ fontSize: '1.25rem' }}>
+            <Typography 
+              variant="h5" 
+              fontWeight="700" 
+              sx={{ 
+                fontSize: { 
+                  xs: '1.1rem', 
+                  sm: '1.3rem', 
+                  md: '1.4rem', 
+                  lg: '1.5rem' 
+                } 
+              }}
+            >
               Trip Management
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
+            <Typography 
+              variant="body2" 
+              color="text.secondary" 
+              sx={{ 
+                fontSize: { 
+                  xs: '0.7rem', 
+                  sm: '0.8rem', 
+                  md: '0.85rem' 
+                } 
+              }}
+            >
               Manage and track all trips • {pagination.total} total trips
             </Typography>
           </Box>
           <Stack direction="row" spacing={1}>
             <Button
-              startIcon={<Refresh sx={{ fontSize: '0.9rem' }} />}
-              onClick={() => fetchTrips({ page: pagination.page })}
               variant="outlined"
+              startIcon={<RefreshIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />}
+              onClick={() => {
+                metricsCache.current = {};
+                fetchTrips({ page: pagination.page });
+              }}
               size="small"
-              sx={{ fontSize: '0.75rem', py: 1, borderRadius: '10px', textTransform: 'none' }}
+              sx={{
+                borderRadius: '10px',
+                fontSize: { xs: '0.7rem', sm: '0.75rem', md: '0.8rem' },
+                textTransform: 'none',
+                py: { xs: 0.5, sm: 0.75 },
+                px: { xs: 1.5, sm: 2 },
+              }}
             >
               Refresh
             </Button>
+            <ExportButton
+              title="Trips"
+              columns={exportColumns}
+              fetchRows={fetchExportRows}
+              subtitle={exportSubtitle}
+              disabled={pagination.total === 0}
+              onError={(msg) => showNotification(msg, 'error')}
+              onSuccess={(msg) => showNotification(msg, 'success')}
+            />
             <Button
-              startIcon={<Add sx={{ fontSize: '0.9rem' }} />}
-              onClick={() => setShowCreateModal(true)}
               variant="contained"
+              startIcon={<AddIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />}
+              onClick={() => setShowCreateModal(true)}
               size="small"
-              sx={{ 
-                fontSize: '0.75rem', 
-                py: 1, 
+              sx={{
                 borderRadius: '10px',
+                fontSize: { xs: '0.7rem', sm: '0.75rem', md: '0.8rem' },
                 textTransform: 'none',
+                py: { xs: 0.5, sm: 0.75 },
+                px: { xs: 1.5, sm: 2 },
                 background: 'linear-gradient(135deg, #4F46E5 0%, #6366F1 100%)',
                 '&:hover': {
                   background: 'linear-gradient(135deg, #4338CA 0%, #4F46E5 100%)',
@@ -538,44 +964,52 @@ function TripList() {
               New Trip
             </Button>
           </Stack>
-        </Box>
+        </Stack>
 
         {/* Stats Cards */}
-        <Grid container spacing={2} sx={{ mb: 3 }}>
-          <Grid item xs={6} sm={3}>
+        <Grid 
+          container 
+          spacing={{ xs: 1.5, sm: 2, md: 2.5, lg: 3 }}
+          sx={{ 
+            mb: { xs: 2, sm: 2.5, md: 3 },
+            width: '100%',
+            margin: 0,
+          }}
+        >
+          <Grid size={{ xs: 6, sm: 3 }} sx={{ display: 'flex' }}>
             <StatCard
               title="Total Trips"
               value={pagination.total}
+              icon={RouteIcon}
+              color="primary"
               subtitle="All trips"
-              icon={<RouteIcon sx={{ color: '#4F46E5', fontSize: '1.3rem' }} />}
-              color="#4F46E5"
             />
           </Grid>
-          <Grid item xs={6} sm={3}>
+          <Grid size={{ xs: 6, sm: 3 }} sx={{ display: 'flex' }}>
             <StatCard
               title="Active"
               value={getTripCounts.ACTIVE || 0}
-              subtitle="Currently active"
-              icon={<DirectionsCar sx={{ color: '#22C55E', fontSize: '1.3rem' }} />}
-              color="#22C55E"
+              icon={DirectionsCar}
+              color="success"
+              subtitle="On this page"
             />
           </Grid>
-          <Grid item xs={6} sm={3}>
+          <Grid size={{ xs: 6, sm: 3 }} sx={{ display: 'flex' }}>
             <StatCard
               title="In Progress"
               value={getTripCounts.IN_PROGRESS || 0}
-              subtitle="Ongoing trips"
-              icon={<Speed sx={{ color: '#F59E0B', fontSize: '1.3rem' }} />}
-              color="#F59E0B"
+              icon={PendingIcon}
+              color="warning"
+              subtitle="On this page"
             />
           </Grid>
-          <Grid item xs={6} sm={3}>
+          <Grid size={{ xs: 6, sm: 3 }} sx={{ display: 'flex' }}>
             <StatCard
               title="Completed"
               value={getTripCounts.COMPLETED || 0}
-              subtitle="Finished trips"
-              icon={<CheckCircle sx={{ color: '#8B5CF6', fontSize: '1.3rem' }} />}
-              color="#8B5CF6"
+              icon={CheckCircleIcon}
+              color="purple"
+              subtitle="On this page"
             />
           </Grid>
         </Grid>
@@ -584,76 +1018,85 @@ function TripList() {
         <Paper
           elevation={0}
           sx={{
-            p: 2,
-            mb: 3,
-            borderRadius: '16px',
+            p: { xs: 1.5, sm: 2 },
+            mb: { xs: 2, sm: 2.5, md: 3 },
+            borderRadius: { xs: '12px', sm: '16px' },
             border: '1px solid #ECECEC',
             bgcolor: '#FFFFFF',
+            width: '100%',
           }}
         >
-          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+          <Stack 
+            direction={{ xs: 'column', sm: 'row' }} 
+            spacing={{ xs: 1, sm: 1.5 }}
+            alignItems={{ xs: 'stretch', sm: 'center' }}
+            flexWrap="wrap"
+            useFlexGap
+          >
             <TextField
               size="small"
-              label="Search"
-              placeholder="Trip #, City, Customer..."
+              placeholder="Search trips..."
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              InputProps={{
-                startAdornment: <SearchIcon sx={{ mr: 0.5, fontSize: '0.9rem', color: 'text.secondary' }} />
-              }}
               sx={{ 
-                minWidth: 200, 
-                '& .MuiInputLabel-root': { fontSize: '0.75rem' },
-                '& .MuiInputBase-root': { fontSize: '0.8rem', borderRadius: '10px' },
+                flex: 1,
+                minWidth: { xs: '100%', sm: 200 },
+                '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } },
+                '& .MuiInputBase-root': { fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' },
               }}
-            />
-
-            <FormControl size="small" sx={{ minWidth: 130 }}>
-              <InputLabel sx={{ fontSize: '0.75rem' }}>Status</InputLabel>
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />
+                  </InputAdornment>
+                ),
+              }}
+            />         
+            <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 130 } }}>
+              <InputLabel sx={{ fontSize: { xs: '0.65rem', sm: '0.75rem' } }}>Status</InputLabel>
               <Select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 label="Status"
-                sx={{ fontSize: '0.75rem', borderRadius: '10px' }}
+                sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' }}
               >
-                <MenuItem value="all" sx={{ fontSize: '0.75rem' }}>All Statuses</MenuItem>
-                {STATUS_OPTIONS.map(status => (
-                  <MenuItem key={status} value={status} sx={{ fontSize: '0.75rem' }}>
-                    {STATUS_CONFIG[status]?.label || status}
+                <MenuItem value="all" sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>All Statuses</MenuItem>
+                {TRIP_STATUS_OPTIONS.map(status => (
+                  <MenuItem key={status.value} value={status.value} sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>
+                    {status.label}
                   </MenuItem>
                 ))}
               </Select>
             </FormControl>
-
             {uniqueCities.length > 0 && (
-              <FormControl size="small" sx={{ minWidth: 140 }}>
-                <InputLabel sx={{ fontSize: '0.75rem' }}>City</InputLabel>
+              <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 140 } }}>
+                <InputLabel sx={{ fontSize: { xs: '0.65rem', sm: '0.75rem' } }}>City</InputLabel>
                 <Select
                   value={cityFilter}
                   onChange={(e) => setCityFilter(e.target.value)}
                   label="City"
-                  sx={{ fontSize: '0.75rem', borderRadius: '10px' }}
+                  sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' }}
                 >
-                  <MenuItem value="" sx={{ fontSize: '0.75rem' }}>All Cities</MenuItem>
+                  <MenuItem value="" sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>All Cities</MenuItem>
                   {uniqueCities.map(city => (
-                    <MenuItem key={city} value={city} sx={{ fontSize: '0.75rem' }}>{city}</MenuItem>
+                    <MenuItem key={city} value={city} sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>{city}</MenuItem>
                   ))}
                 </Select>
               </FormControl>
             )}
 
             {uniqueCustomers.length > 0 && (
-              <FormControl size="small" sx={{ minWidth: 150 }}>
-                <InputLabel sx={{ fontSize: '0.75rem' }}>Customer</InputLabel>
+              <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 150 } }}>
+                <InputLabel sx={{ fontSize: { xs: '0.65rem', sm: '0.75rem' } }}>Customer</InputLabel>
                 <Select
                   value={customerFilter}
                   onChange={(e) => setCustomerFilter(e.target.value)}
                   label="Customer"
-                  sx={{ fontSize: '0.75rem', borderRadius: '10px' }}
+                  sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' }, borderRadius: '10px' }}
                 >
-                  <MenuItem value="" sx={{ fontSize: '0.75rem' }}>All Customers</MenuItem>
+                  <MenuItem value="" sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>All Customers</MenuItem>
                   {uniqueCustomers.map(customer => (
-                    <MenuItem key={customer} value={customer} sx={{ fontSize: '0.75rem' }}>{customer}</MenuItem>
+                    <MenuItem key={customer} value={customer} sx={{ fontSize: { xs: '0.7rem', sm: '0.75rem' } }}>{customer}</MenuItem>
                   ))}
                 </Select>
               </FormControl>
@@ -664,10 +1107,16 @@ function TripList() {
               disabled={!searchText && statusFilter === 'all' && !cityFilter && !customerFilter}
               variant="outlined"
               size="small"
-              startIcon={<Clear sx={{ fontSize: '0.8rem' }} />}
-              sx={{ fontSize: '0.7rem', py: 1, borderRadius: '10px', textTransform: 'none' }}
+              startIcon={<ClearIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />}
+              sx={{
+                borderRadius: '10px',
+                fontSize: { xs: '0.7rem', sm: '0.75rem' },
+                textTransform: 'none',
+                py: { xs: 0.5, sm: 0.75 },
+                px: { xs: 1, sm: 1.5 },
+              }}
             >
-              Clear Filters
+              Clear
             </Button>
           </Stack>
         </Paper>
@@ -676,26 +1125,47 @@ function TripList() {
         <Paper
           elevation={0}
           sx={{
-            borderRadius: '16px',
+            borderRadius: { xs: '12px', sm: '16px' },
             border: '1px solid #ECECEC',
-            overflow: 'hidden',
             bgcolor: '#FFFFFF',
+            width: '100%',
+            overflow: 'hidden',
           }}
         >
           <TableContainer>
             <Table size="small">
               <TableHead sx={{ bgcolor: '#F9FAFB' }}>
                 <TableRow>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Trip #</TableCell>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Customer</TableCell>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Vehicle</TableCell>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Driver</TableCell>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Status</TableCell>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Origin</TableCell>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Destination</TableCell>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Distance</TableCell>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Date</TableCell>
-                  <TableCell sx={{ fontSize: '0.7rem', fontWeight: 600, color: '#6B7280', py: 1.5 }}>Actions</TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Trip #
+                  </TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Customer
+                  </TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Vehicle
+                  </TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Driver
+                  </TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Status
+                  </TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Origin
+                  </TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Destination
+                  </TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Distance
+                  </TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Date
+                  </TableCell>
+                  <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 600, color: '#6B7280', py: 1.5 }}>
+                    Actions
+                  </TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -723,43 +1193,43 @@ function TripList() {
                     
                     return (
                       <TableRow key={trip.id} hover sx={{ '&:hover': { bgcolor: '#F9FAFB' } }}>
-                        <TableCell sx={{ fontSize: '0.75rem', py: 1 }}>
-                          <Typography fontWeight="600" sx={{ fontSize: '0.75rem', color: '#4F46E5' }}>
+                        <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, py: 1 }}>
+                          <Typography fontWeight="600" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, color: '#4F46E5' }}>
                             {trip.tripNumber}
                           </Typography>
                           {trip.referenceNumber && (
-                            <Typography variant="caption" sx={{ fontSize: '0.6rem', color: '#6B7280', display: 'block' }}>
+                            <Typography variant="caption" sx={{ fontSize: { xs: '0.5rem', sm: '0.55rem' }, color: '#6B7280', display: 'block' }}>
                               REF: {trip.referenceNumber}
                             </Typography>
                           )}
                         </TableCell>
 
-                        <TableCell sx={{ fontSize: '0.75rem', py: 1 }}>
+                        <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, py: 1 }}>
                           {display.customerName !== 'N/A' ? (
-                            <Typography sx={{ fontSize: '0.75rem' }}>{display.customerName}</Typography>
+                            <Typography sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>{display.customerName}</Typography>
                           ) : (
-                            <Typography color="text.secondary" sx={{ fontSize: '0.7rem' }}>N/A</Typography>
+                            <Typography color="text.secondary" sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>N/A</Typography>
                           )}
                         </TableCell>
 
-                        <TableCell sx={{ fontSize: '0.75rem', py: 1 }}>
+                        <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, py: 1 }}>
                           {display.vehicleReg !== 'N/A' ? (
-                            <Typography sx={{ fontSize: '0.75rem' }}>{display.vehicleReg}</Typography>
+                            <Typography sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>{display.vehicleReg}</Typography>
                           ) : (
-                            <Typography color="text.secondary" sx={{ fontSize: '0.7rem' }}>N/A</Typography>
+                            <Typography color="text.secondary" sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>N/A</Typography>
                           )}
                         </TableCell>
 
-                        <TableCell sx={{ fontSize: '0.75rem', py: 1 }}>
-                        {display.driverName !== 'N/A' ? (
-                          <Stack direction="row" alignItems="center" spacing={0.5}>
-                            <PersonIcon sx={{ fontSize: '0.8rem', color: '#6B7280' }} />
-                            <Typography sx={{ fontSize: '0.75rem' }}>{display.driverName}</Typography>
-                          </Stack>
-                        ) : (
-                          <Typography color="text.secondary" sx={{ fontSize: '0.7rem' }}>N/A</Typography>
-                        )}
-                      </TableCell>
+                        <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, py: 1 }}>
+                          {display.driverName !== 'N/A' ? (
+                            <Stack direction="row" alignItems="center" spacing={0.5}>
+                              <PersonIcon sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, color: '#6B7280' }} />
+                              <Typography sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>{display.driverName}</Typography>
+                            </Stack>
+                          ) : (
+                            <Typography color="text.secondary" sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>N/A</Typography>
+                          )}
+                        </TableCell>
 
                         <TableCell sx={{ py: 0.5 }}>
                           <StatusChip status={trip.status} />
@@ -786,19 +1256,54 @@ function TripList() {
                         </TableCell>
 
                         <TableCell sx={{ py: 0.5 }}>
-                          {trip.plannedDistanceKm ? (
-                            <Chip
-                              size="small"
-                              label={`${trip.plannedDistanceKm} km`}
-                              variant="outlined"
-                              sx={{ fontSize: '0.65rem', height: 20 }}
-                            />
-                          ) : (
-                            <Typography sx={{ fontSize: '0.7rem', color: '#6B7280' }}>-</Typography>
-                          )}
+                          {(() => {
+                            const plannedDistance = trip.plannedDistanceKm;
+                            const actualDistance = trip.metrics?.totalDistanceKm || trip.totalDistanceKm;
+                            
+                            if (actualDistance) {
+                              return (
+                                <Tooltip 
+                                  title={`Actual: ${actualDistance} km${plannedDistance ? ` | Planned: ${plannedDistance} km` : ''}`} 
+                                  arrow
+                                >
+                                  <Chip
+                                    size="small"
+                                    label={`${typeof actualDistance === 'number' ? actualDistance.toFixed(1) : actualDistance} km`}
+                                    sx={{ 
+                                      fontSize: { xs: '0.5rem', sm: '0.6rem' },
+                                      height: { xs: 18, sm: 22 },
+                                      bgcolor: '#D1FAE5',
+                                      color: '#065F46',
+                                      fontWeight: 600,
+                                      '&:hover': { bgcolor: '#A7F3D0' }
+                                    }}
+                                  />
+                                </Tooltip>
+                              );
+                            }
+                            
+                            if (plannedDistance) {
+                              return (
+                                <Chip
+                                  size="small"
+                                  label={`${plannedDistance} km`}
+                                  variant="outlined"
+                                  sx={{ 
+                                    fontSize: { xs: '0.5rem', sm: '0.6rem' },
+                                    height: { xs: 18, sm: 22 },
+                                    color: '#6B7280'
+                                  }}
+                                />
+                              );
+                            }
+                            
+                            return (
+                              <Typography sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, color: '#6B7280' }}>-</Typography>
+                            );
+                          })()}
                         </TableCell>
 
-                        <TableCell sx={{ fontSize: '0.7rem', py: 0.5 }}>
+                        <TableCell sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, py: 0.5 }}>
                           {trip.plannedStartDate 
                             ? dayjs(trip.plannedStartDate).format('DD MMM YYYY')
                             : '-'}
@@ -808,60 +1313,115 @@ function TripList() {
                           <Box display="flex" gap={0.25} flexWrap="wrap">
                             {display.canStart && (
                               <Tooltip title="Start Trip" arrow>
-                                <IconButton size="small" color="success" onClick={() => handleStartTrip(trip)} sx={{ p: 0.5 }}>
-                                  <PlayArrow sx={{ fontSize: '0.9rem' }} />
+                                <IconButton 
+                                  size="small" 
+                                  color="success" 
+                                  onClick={() => handleStartTrip(trip)} 
+                                  sx={{ p: { xs: 0.25, sm: 0.5 } }}
+                                >
+                                  <PlayArrowIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.9rem' } }} />
                                 </IconButton>
                               </Tooltip>
                             )}
 
                             {display.canEnd && (
                               <Tooltip title="End Trip" arrow>
-                                <IconButton size="small" color="error" onClick={() => handleEndTrip(trip)} sx={{ p: 0.5 }}>
-                                  <Stop sx={{ fontSize: '0.9rem' }} />
+                                <IconButton 
+                                  size="small" 
+                                  color="error" 
+                                  onClick={() => handleOpenEndDialog(trip)} 
+                                  sx={{ p: { xs: 0.25, sm: 0.5 } }}
+                                >
+                                  <StopIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.9rem' } }} />
                                 </IconButton>
                               </Tooltip>
                             )}
 
                             {display.canReport && (
                               <Tooltip title="Add Notice" arrow>
-                                <IconButton size="small" color="warning" onClick={() => handleOpenNoticeWizard(trip)} sx={{ p: 0.5 }}>
-                                  <WarningIcon sx={{ fontSize: '0.9rem' }} />
+                                <IconButton 
+                                  size="small" 
+                                  color="warning" 
+                                  onClick={() => handleOpenNoticeWizard(trip)} 
+                                  sx={{ p: { xs: 0.25, sm: 0.5 } }}
+                                >
+                                  <WarningIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.9rem' } }} />
                                 </IconButton>
                               </Tooltip>
                             )}
 
                             <Tooltip title="View Details" arrow>
-                              <IconButton size="small" onClick={() => handleViewTrip(trip)} sx={{ p: 0.5 }}>
-                                <Visibility sx={{ fontSize: '0.9rem' }} />
+                              <IconButton 
+                                size="small" 
+                                color="primary" 
+                                onClick={() => handleViewTrip(trip)} 
+                                sx={{ p: { xs: 0.25, sm: 0.5 } }}
+                              >
+                                <ViewIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.9rem' } }} />
                               </IconButton>
                             </Tooltip>
 
                             {display.canEdit && (
                               <Tooltip title="Edit Trip" arrow>
-                                <IconButton size="small" onClick={() => handleEditTrip(trip)} sx={{ p: 0.5 }}>
-                                  <Edit sx={{ fontSize: '0.9rem' }} />
+                                <IconButton 
+                                  size="small" 
+                                  color="secondary" 
+                                  onClick={() => handleEditTrip(trip)} 
+                                  sx={{ p: { xs: 0.25, sm: 0.5 } }}
+                                >
+                                  <EditIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.9rem' } }} />
                                 </IconButton>
                               </Tooltip>
                             )}
 
-                            <Tooltip title="Trip Metrics" arrow>
-                              <IconButton size="small" onClick={() => handleOpenMetrics(trip)} sx={{ p: 0.5 }}>
-                                <Dashboard sx={{ fontSize: '0.9rem' }} />
-                              </IconButton>
-                            </Tooltip>
+                            {display.canMetrics && (
+                              <Tooltip title="Trip Metrics" arrow>
+                                <IconButton 
+                                  size="small" 
+                                  color="info" 
+                                  onClick={() => handleOpenMetrics(trip)} 
+                                  sx={{ p: { xs: 0.25, sm: 0.5 } }}
+                                >
+                                  <DashboardIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.9rem' } }} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
 
                             {display.canFinalize && (
                               <Tooltip title="Finalize Trip" arrow>
-                                <IconButton size="small" color="success" onClick={() => handleFinalizeTrip(trip)} sx={{ p: 0.5 }}>
-                                  <CheckCircle sx={{ fontSize: '0.9rem' }} />
+                                <IconButton 
+                                  size="small" 
+                                  color="success" 
+                                  onClick={() => handleFinalizeTrip(trip)} 
+                                  sx={{ p: { xs: 0.25, sm: 0.5 } }}
+                                >
+                                  <CheckCircleIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.9rem' } }} />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+
+                            {display.canCancel && (
+                              <Tooltip title="Cancel Trip" arrow>
+                                <IconButton 
+                                  size="small" 
+                                  color="warning" 
+                                  onClick={() => setCancelTarget(trip)} 
+                                  sx={{ p: { xs: 0.25, sm: 0.5 } }}
+                                >
+                                  <CancelIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.9rem' } }} />
                                 </IconButton>
                               </Tooltip>
                             )}
 
                             {display.canDelete && (
                               <Tooltip title="Delete Trip" arrow>
-                                <IconButton size="small" color="error" onClick={() => handleDeleteTrip(trip)} sx={{ p: 0.5 }}>
-                                  <Delete sx={{ fontSize: '0.9rem' }} />
+                                <IconButton 
+                                  size="small" 
+                                  color="error" 
+                                  onClick={() => handleDeleteClick(trip)} 
+                                  sx={{ p: { xs: 0.25, sm: 0.5 } }}
+                                >
+                                  <DeleteIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.9rem' } }} />
                                 </IconButton>
                               </Tooltip>
                             )}
@@ -884,6 +1444,7 @@ function TripList() {
               rowsPerPage={pagination.pageSize}
               onRowsPerPageChange={(event) => {
                 const newSize = parseInt(event.target.value, 10);
+                metricsCache.current = {};
                 fetchTrips({ page: 0, size: newSize });
               }}
               rowsPerPageOptions={[5, 10, 25, 50]}
@@ -898,6 +1459,91 @@ function TripList() {
             />
           )}
         </Paper>
+
+        {/* ============================================================
+            END TRIP DIALOG - FIXED
+            ============================================================ */}
+        <Dialog
+          open={endDialogOpen}
+          onClose={handleCloseEndDialog}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle sx={{ fontSize: { xs: '0.9rem', sm: '1rem' } }}>
+            <StopIcon sx={{ verticalAlign: 'middle', mr: 1, color: 'error.main' }} />
+            End Trip
+          </DialogTitle>
+          <DialogContent>
+            {endTripDetails && (
+              <Box sx={{ mb: 2 }}>
+                <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
+                  <strong>Trip:</strong> {endTripDetails.tripNumber}
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
+                  <strong>Start Odometer:</strong> {endTripDetails.actualStartOdometer?.toFixed(2) || 'N/A'} km
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.8rem' }}>
+                  <strong>Status:</strong> {endTripDetails.status}
+                </Typography>
+              </Box>
+            )}
+            
+            {error && (
+              <Alert 
+                severity="error" 
+                sx={{ mb: 2, borderRadius: '12px', fontSize: '0.75rem', whiteSpace: 'pre-line' }}
+                onClose={() => setError(null)}
+              >
+                {error}
+              </Alert>
+            )}
+            
+            <TextField
+              autoFocus
+              margin="dense"
+              label="End Odometer (km)"
+              type="number"
+              fullWidth
+              value={endOdometer}
+              onChange={(e) => {
+                setEndOdometer(e.target.value);
+                setError(null);
+              }}
+              helperText={endTripDetails?.actualStartOdometer 
+                ? `Must be greater than ${endTripDetails.actualStartOdometer.toFixed(2)} km` 
+                : 'Enter the ending odometer reading'}
+              error={!!error && !error.includes('cannot be less')}
+              inputProps={{ 
+                step: '0.01', 
+                min: endTripDetails?.actualStartOdometer || 0 
+              }}
+              sx={{ '& .MuiInputLabel-root': { fontSize: '0.8rem' } }}
+            />
+          </DialogContent>
+          <DialogActions sx={{ p: 2 }}>
+            <Button 
+              onClick={handleCloseEndDialog} 
+              size="small" 
+              sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }}
+              disabled={endingTrip}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleEndTripConfirm}
+              variant="contained"
+              color="error"
+              disabled={endingTrip || !endOdometer}
+              size="small"
+              sx={{ 
+                fontSize: { xs: '0.7rem', sm: '0.8rem' },
+                '&:hover': { bgcolor: '#DC2626' }
+              }}
+            >
+              {endingTrip ? <CircularProgress size={18} /> : 'End Trip'}
+            </Button>
+          </DialogActions>
+        </Dialog>
 
         {/* Modals */}
         {showCreateModal && (
@@ -920,20 +1566,24 @@ function TripList() {
         )}
 
         {showMetricsModal && selectedTrip && (
-    <TripMetricsForm
-      open={showMetricsModal}
-      tripId={selectedTrip.id}
-      tripData={selectedTrip}
-      onClose={() => setShowMetricsModal(false)}
-      onSuccess={handleMetricsSuccess}  // Use the new handler
-    />
-  )}
+          <TripMetricsForm
+            open={showMetricsModal}
+            tripId={selectedTrip.id}
+            tripData={selectedTrip}
+            onClose={() => setShowMetricsModal(false)}
+            onSuccess={handleMetricsSuccess}
+          />
+        )}
+
         {showDetailsModal && selectedTrip && (
           <TripDetails
             open={showDetailsModal}
             tripId={selectedTrip.id}
             onClose={() => setShowDetailsModal(false)}
-            onUpdate={() => fetchTrips({ page: pagination.page })}
+            onUpdate={() => {
+              metricsCache.current = {};
+              fetchTrips({ page: pagination.page });
+            }}
           />
         )}
 
@@ -948,6 +1598,85 @@ function TripList() {
             }}
           />
         )}
+
+        {/* Delete Dialog */}
+        <Dialog
+          open={deleteDialogOpen}
+          onClose={handleDeleteCancel}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle sx={{ fontSize: { xs: '0.9rem', sm: '1rem' } }}>
+            <DeleteIcon sx={{ verticalAlign: 'middle', mr: 1, color: 'error.main' }} />
+            Delete Trip
+          </DialogTitle>
+          <DialogContent>
+            <DialogContentText sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }}>
+              Delete trip <strong>{deleteTarget?.tripNumber}</strong>? This permanently removes the trip and
+              cannot be undone. Only Draft and Planned trips can be deleted - use Cancel for trips that have
+              already progressed.
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions sx={{ p: 2 }}>
+            <Button 
+              onClick={handleDeleteCancel} 
+              size="small" 
+              sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleDeleteConfirm}
+              variant="contained"
+              color="error"
+              disabled={deleting}
+              size="small"
+              sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }}
+            >
+              {deleting ? <CircularProgress size={18} /> : 'Delete'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Cancel Trip Dialog */}
+        <Dialog
+          open={Boolean(cancelTarget)}
+          onClose={() => !cancelling && setCancelTarget(null)}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle sx={{ fontSize: { xs: '0.9rem', sm: '1rem' } }}>
+            <CancelIcon sx={{ verticalAlign: 'middle', mr: 1, color: 'warning.main' }} />
+            Cancel Trip
+          </DialogTitle>
+          <DialogContent>
+            <DialogContentText sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }}>
+              Cancel trip <strong>{cancelTarget?.tripNumber}</strong>
+              {cancelTarget?.status ? ` (currently ${STATUS_CONFIG[cancelTarget.status]?.label || cancelTarget.status})` : ''}?
+              The trip and its history are kept, but it can no longer be started, ended or edited.
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions sx={{ p: 2 }}>
+            <Button
+              onClick={() => setCancelTarget(null)}
+              size="small"
+              disabled={cancelling}
+              sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }}
+            >
+              Keep Trip
+            </Button>
+            <Button
+              onClick={handleCancelTripConfirm}
+              variant="contained"
+              color="warning"
+              disabled={cancelling}
+              size="small"
+              sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }}
+            >
+              {cancelling ? <CircularProgress size={18} /> : 'Cancel Trip'}
+            </Button>
+          </DialogActions>
+        </Dialog>
       </Box>
     </Box>
   );

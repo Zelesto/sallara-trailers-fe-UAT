@@ -171,21 +171,16 @@ swapDriverItem: async (issueId, swapData) => {
   /**
    * Return items from a vehicle issue
    */
-  returnItems: async (issueId, returnData) => {
-    try {
-      console.log('📤 Returning items from issue:', issueId, returnData);
-      const response = await api.post(`/inventory/vehicle-issues/${issueId}/return`, returnData);
-      console.log('📥 Return response:', response);
-      
-      const result = response.data || response;
-      console.log('📥 Return result:', result);
-      return result;
-      
-    } catch (error) {
-      console.error('❌ Error returning items:', error);
-      throw error;
-    }
-  },
+  returnItems: async (issueId, items) => {
+  try {
+    // items should be an array of { itemId, quantity, condition, notes }
+    const response = await api.post(`/inventory/vehicle-issues/${issueId}/return`, items);
+    return response;
+  } catch (error) {
+    console.error('Error returning items:', error);
+    throw error;
+  }
+},
 
   /**
    * Get vehicle issues by vehicle ID
@@ -201,6 +196,34 @@ swapDriverItem: async (issueId, swapData) => {
       return [];
     }
   },
+
+  
+  /**
+   * Get SOH by Holder
+   */
+  
+  getStockOnHand: async (filters = {}) => {
+  try {
+    const params = new URLSearchParams();
+    if (filters.holderType) params.append('holderType', filters.holderType);
+    if (filters.holderId) params.append('holderId', filters.holderId);
+    if (filters.itemId) params.append('itemId', filters.itemId);
+    if (filters.category) params.append('category', filters.category);
+    if (filters.search) params.append('search', filters.search);
+    if (filters.status) params.append('status', filters.status);
+    if (filters.showOnlyOutstanding) params.append('showOnlyOutstanding', 'true');
+    
+    const queryString = params.toString();
+    const url = queryString ? `/inventory/stock-on-hand?${queryString}` : '/inventory/stock-on-hand';
+    
+    const response = await api.get(url);
+    return response;
+  } catch (error) {
+    console.error('Error fetching stock on hand:', error);
+    throw error;
+  }
+},
+  
 
   /**
    * Get vehicle issue by ID
