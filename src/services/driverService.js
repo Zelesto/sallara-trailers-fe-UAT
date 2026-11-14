@@ -3,12 +3,11 @@ import api from './api';
 
 const toSnakeCase = (data) => {
   if (!data || typeof data !== 'object') return data;
-  
-  // Handle arrays
+
   if (Array.isArray(data)) {
     return data.map(item => toSnakeCase(item));
   }
-  
+
   const result = {};
   const mappings = {
     firstName: 'first_name',
@@ -59,34 +58,28 @@ const toSnakeCase = (data) => {
     lastClockOut: 'last_clock_out',
     currentStatus: 'current_status',
   };
-  
+
   Object.keys(data).forEach(key => {
     const snakeKey = mappings[key] || key;
     const value = data[key];
-    
-    // Recursively convert nested objects
+
     if (value !== undefined && value !== null && typeof value === 'object') {
       result[snakeKey] = toSnakeCase(value);
     } else {
       result[snakeKey] = value;
     }
   });
-  
+
   return result;
 };
 
-// ============================================================
-// RECURSIVE toCamelCase - FIXES NESTED OBJECTS
-// ============================================================
 const toCamelCase = (data) => {
-  // Handle null/undefined
   if (!data || typeof data !== 'object') return data;
-  
-  // Handle arrays
+
   if (Array.isArray(data)) {
     return data.map(item => toCamelCase(item));
   }
-  
+
   const result = {};
   const mappings = {
     first_name: 'firstName',
@@ -137,14 +130,12 @@ const toCamelCase = (data) => {
     last_clock_out: 'lastClockOut',
     current_status: 'currentStatus',
   };
-  
+
   Object.keys(data).forEach(key => {
     const camelKey = mappings[key] || key;
     const value = data[key];
-    
-    // Recursively convert nested objects
+
     if (value !== undefined && value !== null && typeof value === 'object') {
-      // Special handling for arrays
       if (Array.isArray(value)) {
         result[camelKey] = value.map(item => toCamelCase(item));
       } else {
@@ -154,34 +145,29 @@ const toCamelCase = (data) => {
       result[camelKey] = value;
     }
   });
-  
+
   return result;
 };
 
-// ============================================================
-// SAFE EXTRACT - Convert nested objects to primitives
-// ============================================================
 const safeExtract = (obj, path, defaultValue = 'N/A') => {
   if (!obj) return defaultValue;
-  
-  // Handle dot notation path
+
   const parts = path.split('.');
   let current = obj;
-  
+
   for (const part of parts) {
     if (current === undefined || current === null || typeof current !== 'object') {
       return defaultValue;
     }
     current = current[part];
   }
-  
+
   if (current === undefined || current === null) return defaultValue;
   if (typeof current === 'string') return current;
   if (typeof current === 'number') return String(current);
   if (typeof current === 'boolean') return current ? 'Yes' : 'No';
   if (current instanceof Date) return current.toLocaleDateString();
   if (typeof current === 'object') {
-    // Try to extract common properties
     if (current.id !== undefined) return String(current.id);
     if (current.name !== undefined) return String(current.name);
     if (current.value !== undefined) return String(current.value);
@@ -194,24 +180,54 @@ const safeExtract = (obj, path, defaultValue = 'N/A') => {
   return String(current);
 };
 
+// ============================================================
+// HELPER: unwrap Axios response to its body
+// ============================================================
+const unwrap = (response) => {
+  // Axios responses have `data` plus at least one of status/headers/config
+  if (
+    response &&
+    typeof response === 'object' &&
+    'data' in response &&
+    ('status' in response || 'headers' in response || 'config' in response)
+  ) {
+    return response.data;
+  }
+  return response;
+};
+
+// ============================================================
+// HELPER: normalize a "driver list" response.
+// Handles: plain array, Spring page {content: [...]}, or {data: [...]}
+// ============================================================
+const normalizeDriverList = (body) => {
+  const data = unwrap(body);
+
+  if (Array.isArray(data)) {
+    return data.map(driver => toCamelCase(driver));
+  }
+  if (data && Array.isArray(data.content)) {
+    return {
+      ...data,
+      content: data.content.map(driver => toCamelCase(driver)),
+    };
+  }
+  if (data && Array.isArray(data.data)) {
+    return data.data.map(driver => toCamelCase(driver));
+  }
+  return [];
+};
+
 export const driverService = {
   // ====== DRIVER CRUD ======
-  
+
   getAllDrivers: async (params = {}) => {
     try {
       const response = await api.get('/drivers', { params });
       console.log('Driver Service Response:', response);
-      
-      if (Array.isArray(response)) {
-        return response.map(driver => toCamelCase(driver));
-      }
-      if (response?.content) {
-        return {
-          ...response,
-          content: response.content.map(driver => toCamelCase(driver))
-        };
-      }
-      return response || [];
+      const result = normalizeDriverList(response);
+      console.log('Driver Service normalized result:', result);
+      return result;
     } catch (error) {
       console.error('Error fetching drivers:', error);
       throw error;
@@ -221,11 +237,8 @@ export const driverService = {
   getDriverById: async (id) => {
     try {
       const response = await api.get(`/drivers/${id}`);
-      const camelCaseData = toCamelCase(response);
-      
-      // Log to see what's coming back
+      const camelCaseData = toCamelCase(unwrap(response));
       console.log('🔍 Driver data after camelCase conversion:', camelCaseData);
-      
       return camelCaseData;
     } catch (error) {
       console.error(`Error fetching driver ${id}:`, error);
@@ -238,10 +251,10 @@ export const driverService = {
       console.log('🚗 Creating driver with data:', driverData);
       const payload = toSnakeCase(driverData);
       console.log('📤 Sending payload:', payload);
-      
+
       const response = await api.post('/drivers', payload);
       console.log('✅ Driver created successfully:', response);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error('❌ Error creating driver:', error);
       throw error;
@@ -253,10 +266,10 @@ export const driverService = {
       console.log(`🔄 Updating driver ${id}:`, driverData);
       const payload = toSnakeCase(driverData);
       console.log('📤 Sending payload:', payload);
-      
+
       const response = await api.put(`/drivers/${id}`, payload);
       console.log('✅ Driver updated successfully:', response);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error(`❌ Error updating driver ${id}:`, error);
       throw error;
@@ -267,7 +280,7 @@ export const driverService = {
     try {
       const payload = toSnakeCase(driverData);
       const response = await api.patch(`/drivers/${id}`, payload);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error(`Error patching driver ${id}:`, error);
       throw error;
@@ -277,7 +290,7 @@ export const driverService = {
   deleteDriver: async (id) => {
     try {
       const response = await api.delete(`/drivers/${id}`);
-      return response;
+      return unwrap(response);
     } catch (error) {
       console.error(`Error deleting driver ${id}:`, error);
       throw error;
@@ -285,14 +298,11 @@ export const driverService = {
   },
 
   // ====== DRIVER STATUS ======
-  
+
   getDriversByStatus: async (status) => {
     try {
       const response = await api.get(`/drivers/status/${status}`);
-      if (Array.isArray(response)) {
-        return response.map(driver => toCamelCase(driver));
-      }
-      return response || [];
+      return normalizeDriverList(response);
     } catch (error) {
       console.error(`Error fetching drivers with status ${status}:`, error);
       throw error;
@@ -302,7 +312,7 @@ export const driverService = {
   updateDriverStatus: async (id, status) => {
     try {
       const response = await api.put(`/drivers/${id}/status/${status}`);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error(`Error updating driver status ${id}:`, error);
       throw error;
@@ -312,10 +322,7 @@ export const driverService = {
   getAvailableDrivers: async () => {
     try {
       const response = await api.get('/drivers/available');
-      if (Array.isArray(response)) {
-        return response.map(driver => toCamelCase(driver));
-      }
-      return response || [];
+      return normalizeDriverList(response);
     } catch (error) {
       console.error('Error fetching available drivers:', error);
       throw error;
@@ -323,11 +330,11 @@ export const driverService = {
   },
 
   // ====== DRIVER LICENSES ======
-  
+
   getDriverByLicense: async (licenseNumber) => {
     try {
       const response = await api.get(`/drivers/license/${licenseNumber}`);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error(`Error fetching driver by license ${licenseNumber}:`, error);
       throw error;
@@ -337,12 +344,9 @@ export const driverService = {
   getExpiringLicenses: async (daysThreshold = 30) => {
     try {
       const response = await api.get('/drivers/license-expiring', {
-        params: { days: daysThreshold }
+        params: { days: daysThreshold },
       });
-      if (Array.isArray(response)) {
-        return response.map(driver => toCamelCase(driver));
-      }
-      return response || [];
+      return normalizeDriverList(response);
     } catch (error) {
       console.error('Error fetching expiring licenses:', error);
       throw error;
@@ -352,7 +356,7 @@ export const driverService = {
   verifyDriverLicense: async (id) => {
     try {
       const response = await api.post(`/drivers/${id}/verify-license`);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error(`Error verifying license for driver ${id}:`, error);
       throw error;
@@ -360,11 +364,11 @@ export const driverService = {
   },
 
   // ====== DRIVER ASSIGNMENTS ======
-  
+
   assignVehicle: async (driverId, vehicleId) => {
     try {
       const response = await api.put(`/drivers/${driverId}/assign-vehicle/${vehicleId}`);
-      return response;
+      return unwrap(response);
     } catch (error) {
       console.error(`Error assigning vehicle to driver ${driverId}:`, error);
       throw error;
@@ -374,7 +378,7 @@ export const driverService = {
   unassignVehicle: async (driverId) => {
     try {
       const response = await api.put(`/drivers/${driverId}/unassign-vehicle`);
-      return response;
+      return unwrap(response);
     } catch (error) {
       console.error(`Error unassigning vehicle from driver ${driverId}:`, error);
       throw error;
@@ -382,11 +386,11 @@ export const driverService = {
   },
 
   // ====== DRIVER STATISTICS ======
-  
+
   getDriverStatistics: async (id) => {
     try {
       const response = await api.get(`/drivers/${id}/statistics`);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error(`Error fetching statistics for driver ${id}:`, error);
       throw error;
@@ -396,7 +400,7 @@ export const driverService = {
   getDriverPerformance: async (id, params = {}) => {
     try {
       const response = await api.get(`/drivers/${id}/performance`, { params });
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error(`Error fetching performance for driver ${id}:`, error);
       throw error;
@@ -406,7 +410,7 @@ export const driverService = {
   getDriverTripHistory: async (id, params = {}) => {
     try {
       const response = await api.get(`/drivers/${id}/trips`, { params });
-      return response;
+      return unwrap(response);
     } catch (error) {
       console.error(`Error fetching trip history for driver ${id}:`, error);
       throw error;
@@ -414,11 +418,11 @@ export const driverService = {
   },
 
   // ====== DRIVER TIMESHEET ======
-  
+
   punch: async (punchData) => {
     try {
       const response = await api.post('/timesheet/punch', punchData);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error('Error processing punch:', error);
       throw error;
@@ -428,12 +432,13 @@ export const driverService = {
   getTimesheetEntries: async (driverId, startDate, endDate) => {
     try {
       const response = await api.get(`/timesheet/driver/${driverId}`, {
-        params: { startDate, endDate }
+        params: { startDate, endDate },
       });
-      if (Array.isArray(response)) {
-        return response.map(entry => toCamelCase(entry));
+      const data = unwrap(response);
+      if (Array.isArray(data)) {
+        return data.map(entry => toCamelCase(entry));
       }
-      return response || [];
+      return data || [];
     } catch (error) {
       console.error('Error fetching timesheet entries:', error);
       throw error;
@@ -443,9 +448,9 @@ export const driverService = {
   getTotalHours: async (driverId, startDate, endDate) => {
     try {
       const response = await api.get(`/timesheet/driver/${driverId}/hours`, {
-        params: { startDate, endDate }
+        params: { startDate, endDate },
       });
-      return response;
+      return unwrap(response);
     } catch (error) {
       console.error('Error fetching total hours:', error);
       throw error;
@@ -455,7 +460,7 @@ export const driverService = {
   getActivePunch: async (driverId) => {
     try {
       const response = await api.get(`/timesheet/driver/${driverId}/active`);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error('Error fetching active punch:', error);
       throw error;
@@ -463,11 +468,11 @@ export const driverService = {
   },
 
   // ====== DRIVER LEAVE ======
-  
+
   requestLeave: async (leaveData) => {
     try {
       const response = await api.post('/leave/request', leaveData);
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error('Error requesting leave:', error);
       throw error;
@@ -477,9 +482,9 @@ export const driverService = {
   approveLeave: async (leaveId, approverId) => {
     try {
       const response = await api.put(`/leave/${leaveId}/approve`, null, {
-        params: { approverId }
+        params: { approverId },
       });
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error('Error approving leave:', error);
       throw error;
@@ -489,9 +494,9 @@ export const driverService = {
   rejectLeave: async (leaveId, reason) => {
     try {
       const response = await api.put(`/leave/${leaveId}/reject`, null, {
-        params: { reason }
+        params: { reason },
       });
-      return toCamelCase(response);
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error('Error rejecting leave:', error);
       throw error;
@@ -501,10 +506,11 @@ export const driverService = {
   getLeaveRequests: async (driverId) => {
     try {
       const response = await api.get(`/leave/driver/${driverId}`);
-      if (Array.isArray(response)) {
-        return response.map(leave => toCamelCase(leave));
+      const data = unwrap(response);
+      if (Array.isArray(data)) {
+        return data.map(leave => toCamelCase(leave));
       }
-      return response || [];
+      return data || [];
     } catch (error) {
       console.error('Error fetching leave requests:', error);
       throw error;
@@ -514,10 +520,11 @@ export const driverService = {
   getLeaveBalances: async (driverId) => {
     try {
       const response = await api.get(`/leave/driver/${driverId}/balances`);
-      if (Array.isArray(response)) {
-        return response.map(balance => toCamelCase(balance));
+      const data = unwrap(response);
+      if (Array.isArray(data)) {
+        return data.map(balance => toCamelCase(balance));
       }
-      return response || [];
+      return data || [];
     } catch (error) {
       console.error('Error fetching leave balances:', error);
       throw error;
@@ -525,22 +532,19 @@ export const driverService = {
   },
 
   // ====== DRIVER SEARCH ======
-  
+
   searchDrivers: async (searchTerm) => {
     try {
       const response = await api.get('/drivers/search', {
-        params: { q: searchTerm }
+        params: { q: searchTerm },
       });
-      if (Array.isArray(response)) {
-        return response.map(driver => toCamelCase(driver));
-      }
-      return response || [];
+      return normalizeDriverList(response);
     } catch (error) {
       console.error('Error searching drivers:', error);
       throw error;
     }
   },
-  
+
   // ====== HELPER: Safe extraction ======
   safeExtract: safeExtract,
 };
