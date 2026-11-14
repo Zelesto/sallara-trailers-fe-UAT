@@ -6,9 +6,6 @@ import api from './api';
 // INTERNAL HELPERS
 // ============================================================
 
-/**
- * Download a blob as a file (browser only).
- */
 function downloadBlob(blob, filename) {
   const url = window.URL.createObjectURL(new Blob([blob]));
   const link = document.createElement('a');
@@ -22,28 +19,14 @@ function downloadBlob(blob, filename) {
   return true;
 }
 
-/**
- * Normalize the value returned by `api.post(...)` into a plain body object.
- *
- * Depending on how `api.js` is configured, `api.post` may resolve to:
- *   - the Axios response   → { data: {success, content, ...}, status, ... }
- *   - just the body        → { success, content, ... }
- *
- * This helper accepts both so reportService doesn't depend on the interceptor.
- */
 function unwrapBody(result) {
   if (!result || typeof result !== 'object') return result;
-  // If it looks like an Axios response, unwrap `.data`
   if ('data' in result && ('status' in result || 'headers' in result || 'config' in result)) {
     return result.data;
   }
   return result;
 }
 
-/**
- * POST to a report endpoint and return the HTML content.
- * Throws on non-object response, `success !== true`, or empty content.
- */
 const generateHtmlReport = async (path, params = {}, label = 'report') => {
   try {
     console.log(`📤 Generating ${label}`, params);
@@ -57,7 +40,6 @@ const generateHtmlReport = async (path, params = {}, label = 'report') => {
       throw new Error('Report API returned a non-object response');
     }
     if (body.success !== true) {
-      // Surface a meaningful error if the backend supplied one
       throw new Error(body.error || 'Report generation failed');
     }
 
@@ -76,6 +58,12 @@ const generateHtmlReport = async (path, params = {}, label = 'report') => {
 
 /**
  * POST to a report PDF endpoint and trigger a blob download.
+ *
+ * Sends Accept: application/pdf so Spring routes to the correct
+ * @PostMapping(produces = MediaType.APPLICATION_PDF_VALUE) handler.
+ * Also detects a JSON error body (Spring returns problem+json with
+ * a 200/500 when content negotiation fails) and surfaces its message
+ * instead of writing a corrupt .pdf file.
  */
 const downloadPdfReport = async (path, params = {}, filename, label = 'report') => {
   try {
@@ -84,10 +72,11 @@ const downloadPdfReport = async (path, params = {}, filename, label = 'report') 
     const response = await api.post(path, null, {
       params,
       responseType: 'blob',
+      headers: {
+        Accept: 'application/pdf',
+      },
     });
 
-    // With responseType:'blob', the interceptor usually still returns
-    // the full Axios response. Support both shapes defensively.
     const blob = response?.data instanceof Blob
       ? response.data
       : response instanceof Blob
@@ -96,6 +85,31 @@ const downloadPdfReport = async (path, params = {}, filename, label = 'report') 
 
     if (!blob) {
       throw new Error('Report API returned an invalid PDF payload');
+    }
+
+    // Guard: Spring may return a problem+json error with a 2xx status.
+    // If so, read the blob text and surface the real message.
+    const looksLikeJson =
+      (blob.type && blob.type.includes('json')) || blob.size < 1024;
+    if (looksLikeJson) {
+      const text = await blob.text();
+      try {
+        const parsed = JSON.parse(text);
+        const message =
+          parsed.error ||
+          parsed.message ||
+          parsed.detail ||
+          parsed.title ||
+          'Report generation failed';
+        throw new Error(message);
+      } catch (parseErr) {
+        // Not JSON — genuine PDF of unusual size, fall through.
+        if (parseErr instanceof SyntaxError) {
+          // ignore and continue
+        } else {
+          throw parseErr;
+        }
+      }
     }
 
     return downloadBlob(blob, filename);
@@ -109,10 +123,7 @@ const downloadPdfReport = async (path, params = {}, filename, label = 'report') 
 // REPORT SERVICE
 // ============================================================
 export const reportService = {
-  // ============================================================
   // TRIPS / LOADS / FUEL — HTML
-  // ============================================================
-
   generateTripReport: async (tripNumber) =>
     generateHtmlReport(
       `/reports/trip/${encodeURIComponent(tripNumber)}`,
@@ -135,10 +146,7 @@ export const reportService = {
     return generateHtmlReport('/reports/fuel', params, 'fuel report');
   },
 
-  // ============================================================
   // ANALYTICS — PIVOT
-  // ============================================================
-
   generatePivotReport: async (params = {}) =>
     generateHtmlReport('/reports/analytics/pivot', params, 'pivot report'),
 
@@ -152,10 +160,7 @@ export const reportService = {
       'pivot report'
     ),
 
-  // ============================================================
   // TRIPS / LOADS / FUEL — PDF
-  // ============================================================
-
   downloadTripReportPDF: async (tripNumber) =>
     downloadPdfReport(
       `/reports/trip/${encodeURIComponent(tripNumber)}/pdf`,
@@ -185,10 +190,7 @@ export const reportService = {
     );
   },
 
-  // ============================================================
   // INVENTORY — HTML
-  // ============================================================
-
   generateStockOnHandReport: async (params = {}) =>
     generateHtmlReport('/reports/inventory/stock-on-hand', params, 'stock on hand report'),
 
@@ -211,10 +213,7 @@ export const reportService = {
       `inventory item report (${itemId})`
     ),
 
-  // ============================================================
   // INVENTORY — PDF
-  // ============================================================
-
   downloadStockOnHandReportPDF: async (params = {}) =>
     downloadPdfReport(
       '/reports/inventory/stock-on-hand/pdf',
