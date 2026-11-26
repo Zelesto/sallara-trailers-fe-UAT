@@ -29,6 +29,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import SCBTrailersLogo from '../components/assets/img/PGSALogo.png';
+import appVersion from '../constants/appVersion';
 
 const Login = () => {
   const [credentials, setCredentials] = useState({
@@ -219,7 +220,7 @@ const Login = () => {
                 mt: 0.25,
               }}
             >
-              v1.3.4 • 26 NOV 2026
+              {appVersion}
             </Typography>
           </Box>
 

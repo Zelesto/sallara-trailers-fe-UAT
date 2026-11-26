@@ -1,9 +1,31 @@
 // vite.config.js
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
 
+const packageJson = JSON.parse(readFileSync(path.resolve(__dirname, "package.json"), "utf8"));
+const gitCommit = process.env.RENDER_GIT_COMMIT || (() => {
+  try {
+    return execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return "local";
+  }
+})();
+const buildDate = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+}).format(new Date()).toUpperCase();
+const appVersion = `v${packageJson.version} • ${buildDate} • ${gitCommit.slice(0, 7)}`;
+
 export default defineConfig({
+  define: {
+    "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion)
+  },
+
   plugins: [
     react({
       babel: {

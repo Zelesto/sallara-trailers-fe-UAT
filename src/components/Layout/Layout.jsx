@@ -75,6 +75,7 @@ import collapsedLogoImage from '../assets/img/SALLogo_sml.png';
 
 import Breadcrumbs from './Breadcrumbs';
 import TripForm from '../../pages/TripForm';
+import appVersion from '../../constants/appVersion';
 
 const drawerWidth = 240;
 const collapsedDrawerWidth = 64;
@@ -495,7 +496,7 @@ const MainLayout = () => {
                 fontWeight: 500,
               }}
             >
-              v1.3.4 • 26 NOV 2026
+              {appVersion}
             </Typography>
           </BrandText>
         </LogoWrapper>
