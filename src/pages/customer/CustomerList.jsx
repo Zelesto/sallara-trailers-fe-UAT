@@ -43,6 +43,7 @@ import {
   Clear as ClearIcon,
   Business as BusinessIcon,
 } from '@mui/icons-material';
+import { normalizeCustomerListResponse } from '../../services/customerService';
 import { useNavigate } from 'react-router-dom';
 import { customerService } from '../../services/customerService';
 
@@ -157,8 +158,8 @@ const CustomerList = () => {
   const loadCustomers = async () => {
     setLoading(true);
     try {
-      const response = await customerService.getActiveCustomers();
-      setCustomers(response || []);
+      const response = await customerService.getAllCustomers(0, 100);
+      setCustomers(normalizeCustomerListResponse(response));
     } catch (err) {
       console.error('Error loading customers:', err);
       setError('Failed to load customers');

@@ -1,6 +1,19 @@
 // src/services/customerService.js
 import api from './api';
 
+export const normalizeCustomerListResponse = (response) => {
+  const payload = response?.data ?? response;
+  const customers = Array.isArray(payload)
+    ? payload
+    : payload?.content ?? payload?.items;
+
+  if (!Array.isArray(customers)) {
+    throw new TypeError('Customer list response did not contain an array');
+  }
+
+  return customers;
+};
+
 export const customerService = {
   // Get all customers with pagination
   getAllCustomers: async (page = 0, size = 20, filters = {}) => {
@@ -45,7 +58,7 @@ export const customerService = {
   getActiveCustomers: async () => {
     try {
       const response = await api.get('/customers/active');
-      return response;
+      return normalizeCustomerListResponse(response);
     } catch (error) {
       console.error('Error fetching active customers:', error);
       throw error;
