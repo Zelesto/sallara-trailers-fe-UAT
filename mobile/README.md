@@ -16,11 +16,19 @@ reconnects.
 
 ## Internal builds and updates
 
-The EAS `preview` profile builds an Android APK and embeds the confirmed UAT API
-URL. The `production` profile is intentionally not tied to that UAT endpoint.
-Before building or publishing updates, link this app to the authorized EAS
-project and configure its update URL. An Apple Developer account and registered
-device identifiers are also required for ad-hoc iOS distribution.
+The app is linked to the team-owned EAS project. The `preview` profile builds an
+internal Android APK and embeds the confirmed UAT API URL. Publish JavaScript
+and asset updates to that preview channel with:
+
+```powershell
+npx eas-cli@latest update --channel preview --environment preview --platform all --message "Describe the update"
+```
+
+Only publish after testing the change. OTA updates do not replace native builds;
+changes to native dependencies or permissions require a new APK/IPA. The
+`production` profile is not configured for the UAT API. An Apple Developer
+account and registered device identifiers are also required for ad-hoc iOS
+distribution.
 
 The authentication token is stored in the device secure store. The app resolves
 the driver associated with the signed-in user and does not allow selecting a
