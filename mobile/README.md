@@ -21,14 +21,14 @@ internal Android APK and embeds the confirmed UAT API URL. Publish JavaScript
 and asset updates to that preview channel with:
 
 ```powershell
-npx eas-cli@latest update --channel preview --environment preview --platform all --message "Describe the update"
+npx eas-cli@latest update --channel preview --environment preview --platform android --message "Describe the update"
 ```
 
-Only publish after testing the change. OTA updates do not replace native builds;
-changes to native dependencies or permissions require a new APK/IPA. The
-`production` profile is not configured for the UAT API. An Apple Developer
-account and registered device identifiers are also required for ad-hoc iOS
-distribution.
+Use `ios` after the ad-hoc iOS build is available. Only publish after testing the
+change. OTA updates do not replace native builds; changes to native dependencies
+or permissions require a new APK/IPA. The `production` profile is not configured
+for the UAT API. An Apple Developer account and registered device identifiers
+are required for ad-hoc iOS distribution.
 
 The authentication token is stored in the device secure store. The app resolves
 the driver associated with the signed-in user and does not allow selecting a
