@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Trailers Driver",
+    "slug": "trailers-driver",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Trailers Driver to access photos for proof of delivery.",
+          "cameraPermission": "Allow Trailers Driver to take proof-of-delivery photos."
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "predictiveBackGestureEnabled": false
+    }
+  }
+}
