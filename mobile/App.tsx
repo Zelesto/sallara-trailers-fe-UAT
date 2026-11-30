@@ -1,6 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   ActivityIndicator,
   Alert,
   Image,
@@ -12,19 +13,73 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { api, clearToken, getStoredToken, saveToken } from './src/api';
-import type { Driver, Trip, User } from './src/api';
+import * as FileSystem from 'expo-file-system/legacy';
+import { api, ApiError, clearToken, createActionId, getStoredToken, saveToken } from './src/api';
+import {
+  clearLocalData,
+  completeQueuedAction,
+  enqueueAction,
+  getQueuedActions,
+  readCache,
+  recordQueuedActionFailure,
+  retryQueuedAction,
+  saveCache,
+} from './src/offline';
+import type {
+  Driver,
+  FuelSlip,
+  LeaveBalance,
+  LeaveRequest,
+  LeaveType,
+  MoneyRequest,
+  TimesheetEntry,
+  TripUpdate,
+  Trip,
+  User,
+} from './src/api';
 
 type Message = { text: string; error?: boolean } | null;
+type Page<T> = { content: T[]; totalPages: number };
+type CachedSession = { user: User; driver: Driver };
+type CachedDriverData = {
+  trips: Trip[];
+  clockedIn: boolean;
+  timesheets: TimesheetEntry[];
+  leaveTypes: LeaveType[];
+  leaveRequests: LeaveRequest[];
+  leaveBalances: LeaveBalance[];
+  fuelSlips: FuelSlip[];
+  moneyRequests: MoneyRequest[];
+};
+
+function formatLocalDateTime(date: Date) {
+  const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}:${String(date.getSeconds()).padStart(2, '0')}`;
+  return `${day}T${time}`;
+}
+
+function formatLocalDate(date: Date) {
+  return formatLocalDateTime(date).slice(0, 10);
+}
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [driver, setDriver] = useState<Driver | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
+  const [timesheets, setTimesheets] = useState<TimesheetEntry[]>([]);
+  const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [leaveBalances, setLeaveBalances] = useState<LeaveBalance[]>([]);
+  const [fuelSlips, setFuelSlips] = useState<FuelSlip[]>([]);
+  const [moneyRequests, setMoneyRequests] = useState<MoneyRequest[]>([]);
+  const [tripUpdates, setTripUpdates] = useState<TripUpdate[]>([]);
   const [clockedIn, setClockedIn] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [queuedCount, setQueuedCount] = useState(0);
+  const [queuedActions, setQueuedActions] = useState<Awaited<ReturnType<typeof getQueuedActions>>>([]);
   const [message, setMessage] = useState<Message>(null);
   const [selectedTrip, setSelectedTrip] = useState<number | null>(null);
   const [odometer, setOdometer] = useState('');
@@ -32,49 +87,335 @@ export default function App() {
   const [severity, setSeverity] = useState('MEDIUM');
   const [description, setDescription] = useState('');
   const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [leaveTypeId, setLeaveTypeId] = useState<number | null>(null);
+  const [leaveStartDate, setLeaveStartDate] = useState('');
+  const [leaveEndDate, setLeaveEndDate] = useState('');
+  const [leaveReason, setLeaveReason] = useState('');
+  const [fuelQuantity, setFuelQuantity] = useState('');
+  const [fuelUnitPrice, setFuelUnitPrice] = useState('');
+  const [fuelOdometer, setFuelOdometer] = useState('');
+  const [fuelStation, setFuelStation] = useState('');
+  const [fuelReceipt, setFuelReceipt] = useState('');
+  const [progressType, setProgressType] = useState('ARRIVAL');
+  const [progressLocation, setProgressLocation] = useState('');
+  const [progressNotes, setProgressNotes] = useState('');
+  const [moneyRequestType, setMoneyRequestType] = useState('FOOD');
+  const [moneyAmount, setMoneyAmount] = useState('');
+  const [moneyReason, setMoneyReason] = useState('');
+  const syncing = useRef(false);
 
   useEffect(() => {
-    getStoredToken()
-      .then(async (token) => {
-        if (!token) return;
+    let active = true;
+    async function restoreSession() {
+      try {
+        const [cachedSession, cachedData, token] = await Promise.all([
+          readCache<CachedSession>('driver-session'),
+          readCache<CachedDriverData>('driver-data'),
+          getStoredToken(),
+        ]);
+        if (!token) {
+          await clearLocalData();
+          return;
+        }
+        if (cachedSession && active) {
+          setUser(cachedSession.user);
+          setDriver(cachedSession.driver);
+          if (cachedData) applyDriverData(cachedData);
+          setOffline(true);
+        }
+        await refreshQueueState();
         const result = await api<User | { user: User }>('/auth/me');
         const currentUser = 'user' in result ? result.user : result;
-        await connectDriver(currentUser);
-        setUser(currentUser);
-      })
-      .catch((error: Error) => setMessage({ text: error.message, error: true }));
+        const currentDriver = await connectDriver();
+        await saveCache('driver-session', { user: currentUser, driver: currentDriver });
+        if (active) {
+          setUser(currentUser);
+          setOffline(false);
+          const result = await syncPendingActions();
+          if (result !== 'REVOKED') await refreshDriverData();
+        }
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          await revokeLocalAccess();
+          return;
+        }
+        if (active) {
+          setOffline(true);
+          setMessage({
+            text: error instanceof Error
+              ? `Offline mode. ${error.message}`
+              : 'Offline mode. Showing the last saved trip data.',
+          });
+        }
+      }
+    }
+    void restoreSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  async function connectDriver(currentUser: User) {
-    const records = await api<Driver[]>('/drivers');
-    const match = records.find(
-      (record) =>
-        Number(record.app_user_id ?? record.appUserId) === Number(currentUser.id),
-    );
-    if (!match) {
-      throw new Error('No driver profile is linked to this account. Contact dispatch.');
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && user) void reconnectAndSync();
+    });
+    return () => subscription.remove();
+  }, [user]);
+
+  async function connectDriver() {
+    const profile = await api<Driver>('/driver/mobile/me');
+    setDriver(profile);
+    await refreshDriverData();
+    return profile;
+  }
+
+  async function refreshDriverData() {
+    const today = new Date();
+    const startDate = new Date(today);
+    startDate.setMonth(startDate.getMonth() - 3);
+    const dateParam = (date: Date) => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
+    try {
+      const [allTrips, active, timesheetData, types, requests, balances, slips, money] = await Promise.all([
+        fetchAllTrips(),
+        api<unknown>('/driver/mobile/timesheets/active'),
+        api<TimesheetEntry[]>(
+          `/driver/mobile/timesheets?startDate=${dateParam(startDate)}&endDate=${dateParam(today)}`,
+        ),
+        api<LeaveType[]>('/driver/mobile/leave/types'),
+        api<LeaveRequest[]>('/driver/mobile/leave/requests'),
+        api<LeaveBalance[]>('/driver/mobile/leave/balances'),
+        api<FuelSlip[]>('/driver/mobile/fuel-slips'),
+        api<MoneyRequest[]>('/driver/mobile/money-requests'),
+      ]);
+      const data: CachedDriverData = {
+        trips: allTrips,
+        clockedIn: Boolean(active),
+        timesheets: timesheetData,
+        leaveTypes: types,
+        leaveRequests: requests,
+        leaveBalances: balances,
+        fuelSlips: slips,
+        moneyRequests: money,
+      };
+      applyDriverData(data);
+      await saveCache('driver-data', data);
+      setOffline(false);
+    } catch (error) {
+      if (error instanceof ApiError
+        && (error.status === 401 || error.status === 403
+          || (error.status < 500 && error.status !== 408 && error.status !== 429))) {
+        throw error;
+      }
+      const cachedData = await readCache<CachedDriverData>('driver-data');
+      if (!cachedData) throw error;
+      applyDriverData(cachedData);
+      setOffline(true);
     }
-    setDriver(match);
-    await refreshDriverData(match.id);
   }
 
-  async function refreshDriverData(driverId: number) {
-    const [result, active] = await Promise.all([
-      api<Trip[] | { content?: Trip[]; items?: Trip[] }>(
-        `/trips/driver/${driverId}?page=0&size=100`,
-      ),
-      api<unknown>(`/timesheet/driver/${driverId}/active`),
-    ]);
-    setTrips(Array.isArray(result) ? result : result.content ?? result.items ?? []);
-    setClockedIn(Boolean(active));
+  function applyDriverData(data: CachedDriverData) {
+    setTrips(data.trips);
+    setClockedIn(data.clockedIn);
+    setTimesheets(data.timesheets);
+    setLeaveTypes(data.leaveTypes);
+    setLeaveTypeId((current) => current ?? data.leaveTypes[0]?.id ?? null);
+    setLeaveRequests(data.leaveRequests);
+    setLeaveBalances(data.leaveBalances);
+    setFuelSlips(data.fuelSlips);
+    setMoneyRequests(data.moneyRequests);
   }
 
-  async function runAction(action: () => Promise<void>, success?: string) {
+  async function refreshQueueState() {
+    const actions = await getQueuedActions();
+    setQueuedActions(actions);
+    setQueuedCount(actions.length);
+  }
+
+  function hasQueuedAction(path: string) {
+    return queuedActions.some((action) => action.path === path);
+  }
+
+  async function revokeLocalAccess() {
+    const fileCleanupFailed = await clearQueuedFiles();
+    await clearToken();
+    await clearLocalData();
+    setUser(null);
+    setDriver(null);
+    setTrips([]);
+    setTimesheets([]);
+    setLeaveTypes([]);
+    setLeaveRequests([]);
+    setLeaveBalances([]);
+    setFuelSlips([]);
+    setMoneyRequests([]);
+    setTripUpdates([]);
+    setSelectedTrip(null);
+    setPhoto(null);
+    setQueuedActions([]);
+    setQueuedCount(0);
+    setOffline(false);
+    setMessage({
+      text: fileCleanupFailed
+        ? 'Account access was revoked. App data was cleared, but a POD file could not be removed.'
+        : 'Account access was revoked. Local app data has been cleared.',
+      error: true,
+    });
+  }
+
+  async function clearQueuedFiles() {
+    const actions = await getQueuedActions();
+    const fileUris = actions.map((action) => action.fileUri).filter((uri): uri is string => Boolean(uri));
+    if (photo?.uri && !fileUris.includes(photo.uri)) fileUris.push(photo.uri);
+    let failed = false;
+    for (const uri of fileUris) {
+      try {
+        await FileSystem.deleteAsync(uri, { idempotent: true });
+      } catch {
+        failed = true;
+      }
+    }
+    return failed;
+  }
+
+  async function syncPendingActions(): Promise<'SYNCED' | 'PENDING' | 'REVOKED'> {
+    if (syncing.current) return 'PENDING';
+    syncing.current = true;
+    let syncResult: 'SYNCED' | 'PENDING' | 'REVOKED' = 'SYNCED';
+    try {
+      const actions = await getQueuedActions();
+      for (const action of actions) {
+        if (action.status === 'NEEDS_ATTENTION') {
+          syncResult = 'PENDING';
+          break;
+        }
+        try {
+          const body = JSON.parse(action.body) as Record<string, string | number | undefined>;
+          let requestBody: BodyInit;
+          if (action.fileUri) {
+            const form = new FormData();
+            Object.entries(body).forEach(([key, value]) => {
+              if (value !== undefined) form.append(key, String(value));
+            });
+            form.append('file', {
+              uri: action.fileUri,
+              name: action.fileName ?? `pod-${Date.now()}.jpg`,
+              type: action.fileType ?? 'image/jpeg',
+            } as unknown as Blob);
+            requestBody = form;
+          } else {
+            requestBody = JSON.stringify(body);
+          }
+          await api(action.path, {
+            method: 'POST',
+            body: requestBody,
+            actionId: action.clientActionId,
+          });
+          if (action.fileUri) await FileSystem.deleteAsync(action.fileUri, { idempotent: true });
+          await completeQueuedAction(action.clientActionId);
+        } catch (error) {
+          if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+            await revokeLocalAccess();
+            syncResult = 'REVOKED';
+            break;
+          }
+          const requiresAttention = error instanceof ApiError
+            && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+          const detail = error instanceof Error ? error.message : 'Sync failed.';
+          await recordQueuedActionFailure(action.clientActionId, detail, requiresAttention);
+          syncResult = 'PENDING';
+          setMessage({
+            text: requiresAttention
+              ? `An offline action needs attention: ${detail}`
+              : 'Some actions are saved offline and will retry when connected.',
+            error: requiresAttention,
+          });
+          break;
+        }
+      }
+      if (syncResult !== 'REVOKED') await refreshQueueState();
+      return syncResult;
+    } finally {
+      syncing.current = false;
+    }
+  }
+
+  async function submitQueuedAction(path: string, body: unknown, file?: {
+    uri: string;
+    name: string;
+    type: string;
+  }) {
+    await enqueueAction({
+      clientActionId: createActionId(),
+      path,
+      body,
+      fileUri: file?.uri,
+      fileName: file?.name,
+      fileType: file?.type,
+    });
+    const syncResult = await syncPendingActions();
+    if (syncResult === 'REVOKED') return 'Account access was revoked. Local app data has been cleared.';
+    const remaining = await getQueuedActions();
+    if (remaining.length === 0) return 'Action synced.';
+    const blocked = remaining.find((action) => action.status === 'NEEDS_ATTENTION');
+    return blocked
+      ? `Action needs attention: ${blocked.lastError ?? blocked.path}`
+      : 'Action saved on this device and will sync when connected.';
+  }
+
+  async function syncNow() {
+    await runAction(async () => {
+      return reconnectAndSync();
+    });
+  }
+
+  async function reconnectAndSync() {
+    try {
+      await api('/auth/me');
+      setOffline(false);
+      await syncPendingActions();
+      await refreshDriverData();
+      const remaining = await getQueuedActions();
+      return remaining.length === 0
+        ? 'Everything is up to date.'
+        : 'Sync attempt finished; some actions remain queued.';
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        await revokeLocalAccess();
+        return 'Account access was revoked. Local app data has been cleared.';
+      }
+      setOffline(true);
+      return 'No connection. Saved data and queued actions remain on this device.';
+    }
+  }
+
+  async function fetchAllTrips() {
+    const trips: Trip[] = [];
+    let page = 0;
+    let totalPages = 1;
+    while (page < totalPages) {
+      const result = await api<Page<Trip>>(`/driver/mobile/trips?page=${page}&size=100`);
+      if (!Array.isArray(result.content) || !Number.isInteger(result.totalPages) || result.totalPages < 0) {
+        throw new Error('The server returned an invalid assigned-trips response.');
+      }
+      trips.push(...result.content);
+      totalPages = result.totalPages;
+      page += 1;
+    }
+    return trips;
+  }
+
+  async function runAction(action: () => Promise<string | void>, success?: string) {
     setLoading(true);
     setMessage(null);
     try {
-      await action();
-      if (success) setMessage({ text: success });
+      const result = await action();
+      if (result || success) setMessage({ text: result ?? success! });
     } catch (error) {
       setMessage({
         text: error instanceof Error ? error.message : 'Something went wrong.',
@@ -96,32 +437,47 @@ export default function App() {
         throw new Error('The server returned an invalid sign-in response.');
       }
       await saveToken(result.token);
-      await connectDriver(result.user);
+      const currentDriver = await connectDriver();
+      await saveCache('driver-session', { user: result.user, driver: currentDriver });
       setUser(result.user);
       setPassword('');
     });
   }
 
   async function signOut() {
+    const fileCleanupFailed = await clearQueuedFiles();
     await clearToken();
+    await clearLocalData();
     setUser(null);
     setDriver(null);
     setTrips([]);
+    setTimesheets([]);
+    setLeaveTypes([]);
+    setLeaveRequests([]);
+    setLeaveBalances([]);
+    setFuelSlips([]);
+    setMoneyRequests([]);
+    setTripUpdates([]);
+    setSelectedTrip(null);
+    setPhoto(null);
     setClockedIn(false);
-    setMessage(null);
+    setOffline(false);
+    setQueuedActions([]);
+    setQueuedCount(0);
+    setMessage(fileCleanupFailed
+      ? { text: 'Signed out, but a POD file could not be removed from this device.', error: true }
+      : null);
   }
 
   async function punch() {
     if (!driver) return;
     await runAction(async () => {
-      await api('/timesheet/punch', {
-        method: 'POST',
-        body: JSON.stringify({
-          driver_id: driver.id,
-          punch_type: clockedIn ? 'CLOCK_OUT' : 'CLOCK_IN',
-        }),
+      const result = await submitQueuedAction('/driver/mobile/punch', {
+        punch_type: clockedIn ? 'CLOCK_OUT' : 'CLOCK_IN',
+        occurred_at: formatLocalDateTime(new Date()),
       });
-      await refreshDriverData(driver.id);
+      await refreshDriverData();
+      return result;
     }, clockedIn ? 'Clocked out.' : 'Clocked in.');
   }
 
@@ -132,16 +488,13 @@ export default function App() {
       return;
     }
     await runAction(async () => {
-      await api(`/trips/${trip.id}/${action}`, {
-        method: 'POST',
-        body: JSON.stringify(
-          action === 'start'
-            ? { actualStartOdometer: reading }
-            : { actualEndOdometer: reading },
-        ),
-      });
+      const result = await submitQueuedAction(
+        `/driver/mobile/trips/${trip.id}/${action}`,
+        { odometer: reading, occurredAt: formatLocalDateTime(new Date()) },
+      );
       setOdometer('');
-      await refreshDriverData(driver!.id);
+      await refreshDriverData();
+      return result;
     }, action === 'start' ? 'Trip started.' : 'Trip ended.');
   }
 
@@ -151,16 +504,135 @@ export default function App() {
       return;
     }
     await runAction(async () => {
-      await api(`/trips/${selectedTrip}/incidents`, {
-        method: 'POST',
-        body: JSON.stringify({
+      const result = await submitQueuedAction(
+        `/driver/mobile/trips/${selectedTrip}/incidents`,
+        {
           incidentType,
           severity,
           description: description.trim(),
-        }),
-      });
+          occurredAt: formatLocalDateTime(new Date()),
+        },
+      );
       setDescription('');
+      await refreshDriverData();
+      return result;
     }, 'Incident reported.');
+  }
+
+  async function loadTripUpdates(tripId: number) {
+    try {
+      const updates = await api<TripUpdate[]>(`/driver/mobile/trips/${tripId}/updates`);
+      setTripUpdates(updates);
+      await saveCache(`trip-updates-${tripId}`, updates);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status >= 500 || error.status === 408 || error.status === 429) {
+        const cachedUpdates = await readCache<TripUpdate[]>(`trip-updates-${tripId}`);
+        if (cachedUpdates) {
+          setTripUpdates(cachedUpdates);
+          return;
+        }
+      }
+      setMessage({
+        text: error instanceof Error ? error.message : 'Could not load trip updates.',
+        error: true,
+      });
+    }
+  }
+
+  async function submitTripUpdate() {
+    if (selectedTrip === null || !progressNotes.trim()) {
+      setMessage({ text: 'Select a trip and describe the update.', error: true });
+      return;
+    }
+    const occurredAt = formatLocalDateTime(new Date());
+    await runAction(async () => {
+      const result = await submitQueuedAction(`/driver/mobile/trips/${selectedTrip}/updates`, {
+          eventType: progressType,
+          location: progressLocation.trim() || undefined,
+          notes: progressNotes.trim(),
+          occurredAt,
+      });
+      setProgressNotes('');
+      setProgressLocation('');
+      await loadTripUpdates(selectedTrip);
+      return result;
+    }, 'Trip update saved.');
+  }
+
+  async function submitMoneyRequest() {
+    const amount = Number(moneyAmount);
+    if (selectedTrip === null || !moneyReason.trim() || !Number.isFinite(amount) || amount <= 0) {
+      setMessage({
+        text: 'Select a trip, enter a valid amount, and explain the request.',
+        error: true,
+      });
+      return;
+    }
+    await runAction(async () => {
+      const result = await submitQueuedAction('/driver/mobile/money-requests', {
+          tripId: selectedTrip,
+          requestType: moneyRequestType,
+          amount,
+          currency: 'ZAR',
+          reason: moneyReason.trim(),
+      });
+      setMoneyAmount('');
+      setMoneyReason('');
+      await refreshDriverData();
+      return result;
+    }, 'Money request submitted for approval.');
+  }
+
+  async function submitLeaveRequest() {
+    if (!leaveTypeId || !leaveStartDate || !leaveEndDate || !leaveReason.trim()) {
+      setMessage({ text: 'Choose a leave type, dates, and enter a reason.', error: true });
+      return;
+    }
+    await runAction(async () => {
+      const result = await submitQueuedAction('/driver/mobile/leave/requests', {
+          leave_type_id: leaveTypeId,
+          start_date: leaveStartDate,
+          end_date: leaveEndDate,
+          reason: leaveReason.trim(),
+      });
+      setLeaveReason('');
+      await refreshDriverData();
+      return result;
+    }, 'Leave request submitted for approval.');
+  }
+
+  async function submitFuelSlip() {
+    const quantity = Number(fuelQuantity);
+    const unitPrice = Number(fuelUnitPrice);
+    const odometerReading = Number(fuelOdometer);
+    if (!selectedTrip || !fuelStation.trim() || !Number.isFinite(quantity) || quantity <= 0
+      || !Number.isFinite(unitPrice) || unitPrice <= 0
+      || !Number.isFinite(odometerReading) || odometerReading <= 0) {
+      setMessage({
+        text: 'Select a trip and enter the station, fuel quantity, unit price, and odometer.',
+        error: true,
+      });
+      return;
+    }
+    await runAction(async () => {
+      const result = await submitQueuedAction('/driver/mobile/fuel-slips', {
+          tripId: selectedTrip,
+          transactionDate: formatLocalDateTime(new Date()),
+          fuelType: 'Diesel',
+          quantity,
+          unitPrice,
+          odometerReading,
+          stationName: fuelStation.trim(),
+          receiptNumber: fuelReceipt.trim() || undefined,
+      });
+      setFuelQuantity('');
+      setFuelUnitPrice('');
+      setFuelOdometer('');
+      setFuelStation('');
+      setFuelReceipt('');
+      await refreshDriverData();
+      return result;
+    }, 'Fuel slip submitted for office verification.');
   }
 
   async function takePhoto() {
@@ -174,7 +646,24 @@ export default function App() {
       allowsEditing: false,
       quality: 0.8,
     });
-    if (!result.canceled) setPhoto(result.assets[0]);
+    if (!result.canceled) {
+      const directory = FileSystem.documentDirectory;
+      if (!directory) {
+        setMessage({ text: 'Could not access secure app storage for the POD photo.', error: true });
+        return;
+      }
+      const source = result.assets[0];
+      const durableUri = `${directory}driver-pod-${Date.now()}.jpg`;
+      try {
+        await FileSystem.copyAsync({ from: source.uri, to: durableUri });
+        setPhoto({ ...source, uri: durableUri });
+      } catch (error) {
+        setMessage({
+          text: error instanceof Error ? error.message : 'Could not save the POD photo on this device.',
+          error: true,
+        });
+      }
+    }
   }
 
   async function uploadPod() {
@@ -183,28 +672,47 @@ export default function App() {
       return;
     }
     await runAction(async () => {
-      const form = new FormData();
-      form.append('tripId', String(selectedTrip));
-      form.append('deliveryDate', new Date().toISOString().slice(0, 10));
-      form.append('customerName', selectedTripRecord?.customerName ?? 'Delivery');
-      form.append(
-        'driverName',
-        `${driver?.first_name ?? ''} ${driver?.last_name ?? ''}`.trim(),
-      );
-      form.append(
-        'file',
-        {
-          uri: photo.uri,
-          name: photo.fileName ?? `pod-${Date.now()}.jpg`,
-          type: photo.mimeType ?? 'image/jpeg',
-        } as unknown as Blob,
-      );
-      await api('/pods/scan', { method: 'POST', body: form });
+      const result = await submitQueuedAction('/pods/scan', {
+        tripId: selectedTrip,
+        deliveryDate: formatLocalDate(new Date()),
+        customerName: selectedTripRecord?.customerName ?? 'Delivery',
+      }, {
+        uri: photo.uri,
+        name: photo.fileName ?? `pod-${Date.now()}.jpg`,
+        type: photo.mimeType ?? 'image/jpeg',
+      });
       setPhoto(null);
+      return result;
     }, 'POD photo uploaded.');
   }
 
+  async function discardQueuedAction(clientActionId: string) {
+    Alert.alert(
+      'Discard queued action?',
+      'This permanently removes the unsynced action from this device.',
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Discard',
+          style: 'destructive',
+          onPress: async () => {
+            await completeQueuedAction(clientActionId);
+            await refreshQueueState();
+            await syncPendingActions();
+          },
+        },
+      ],
+    );
+  }
+
+  async function retryPendingAction(clientActionId: string) {
+    await retryQueuedAction(clientActionId);
+    await refreshQueueState();
+    await syncPendingActions();
+  }
+
   const selectedTripRecord = trips.find((trip) => trip.id === selectedTrip);
+  const firstName = driver?.firstName ?? driver?.first_name;
 
   if (!user || !driver) {
     return (
@@ -246,7 +754,7 @@ export default function App() {
           <View>
             <Text style={styles.brand}>TRAILERS</Text>
             <Text style={styles.greeting}>
-              Hi, {driver.first_name ?? user.email.split('@')[0]}
+              Hi, {firstName ?? user.email.split('@')[0]}
             </Text>
           </View>
           <Pressable onPress={signOut}>
@@ -259,14 +767,48 @@ export default function App() {
             {message.text}
           </Text>
         )}
+        <View style={styles.syncBar}>
+          <Text style={styles.muted}>
+            {offline ? 'OFFLINE · showing saved data' : 'ONLINE'}
+            {queuedCount > 0 ? ` · ${queuedCount} action(s) not synced` : ''}
+          </Text>
+          <Button label="Sync now" onPress={syncNow} disabled={loading} secondary />
+        </View>
+        {queuedActions.map((action) => (
+          <View key={action.clientActionId} style={styles.queuedAction}>
+            <Text style={styles.errorText}>
+              {action.status === 'NEEDS_ATTENTION'
+                ? `Needs attention: ${action.lastError ?? action.path}`
+                : `Waiting to sync: ${action.path}`}
+            </Text>
+            {action.status === 'NEEDS_ATTENTION' && (
+              <View style={styles.podActions}>
+                <Button
+                  label="Retry"
+                  onPress={() => retryPendingAction(action.clientActionId)}
+                  secondary
+                  fill
+                />
+                <Button
+                  label="Discard"
+                  onPress={() => discardQueuedAction(action.clientActionId)}
+                  secondary
+                  fill
+                />
+              </View>
+            )}
+          </View>
+        ))}
 
         <View style={styles.clockCard}>
           <Text style={styles.sectionTitle}>Your shift</Text>
           <Text style={styles.status}>{clockedIn ? 'CLOCKED IN' : 'CLOCKED OUT'}</Text>
           <Button
-            label={clockedIn ? 'Clock out' : 'Clock in'}
+            label={hasQueuedAction('/driver/mobile/punch')
+              ? 'Clock action waiting to sync'
+              : clockedIn ? 'Clock out' : 'Clock in'}
             onPress={punch}
-            disabled={loading}
+            disabled={loading || hasQueuedAction('/driver/mobile/punch')}
           />
         </View>
 
@@ -281,7 +823,10 @@ export default function App() {
             return (
               <Pressable
                 key={trip.id}
-                onPress={() => setSelectedTrip(trip.id)}
+                onPress={() => {
+                  setSelectedTrip(trip.id);
+                  void loadTripUpdates(trip.id);
+                }}
                 style={[styles.tripCard, selectedTrip === trip.id && styles.selectedTrip]}
               >
                 <View style={styles.tripHeading}>
@@ -291,6 +836,13 @@ export default function App() {
                   <Text style={styles.badge}>{status.replace(/_/g, ' ')}</Text>
                 </View>
                 <Text style={styles.muted}>{trip.customerName ?? 'Assigned trip'}</Text>
+                {(trip.originLocation || trip.destinationLocation || trip.loadNumber) && (
+                  <Text style={styles.muted}>
+                    {[trip.loadNumber, trip.originLocation, trip.destinationLocation]
+                      .filter(Boolean)
+                      .join('  ·  ')}
+                  </Text>
+                )}
                 {selectedTrip === trip.id && (canStart || canEnd) && (
                   <View style={styles.tripActions}>
                     <TextInput
@@ -304,7 +856,7 @@ export default function App() {
                     <Button
                       label={canStart ? 'Start trip' : 'End trip'}
                       onPress={() => updateTrip(trip, canStart ? 'start' : 'end')}
-                      disabled={loading}
+                      disabled={loading || hasQueuedAction(`/driver/mobile/trips/${trip.id}/${canStart ? 'start' : 'end'}`)}
                     />
                   </View>
                 )}
@@ -312,6 +864,72 @@ export default function App() {
             );
           })
         )}
+
+        <View style={styles.formCard}>
+            <Text style={styles.sectionTitle}>Trip progress update</Text>
+            <Text style={styles.muted}>Select a trip above before adding an update.</Text>
+            <ChoiceRow
+              values={['ARRIVAL', 'LOADING', 'DELAY', 'CHECKPOINT', 'DRIVER_NOTE']}
+              value={progressType}
+              onChange={setProgressType}
+            />
+            <TextInput
+              placeholder="Location (optional)"
+              placeholderTextColor="#8b9bb1"
+              style={styles.input}
+              value={progressLocation}
+              onChangeText={setProgressLocation}
+            />
+            <TextInput
+              multiline
+              placeholder="What is happening?"
+              placeholderTextColor="#8b9bb1"
+              style={[styles.input, styles.descriptionInput]}
+              value={progressNotes}
+              onChangeText={setProgressNotes}
+            />
+            <Button label="Save trip update" onPress={submitTripUpdate} disabled={loading} />
+            {tripUpdates.slice(0, 5).map((update) => (
+              <Text key={update.id} style={styles.muted}>
+                {update.eventType} · {update.occurredAt.replace('T', ' ').slice(0, 16)}
+                {update.location ? ` · ${update.location}` : ''}{update.notes ? ` — ${update.notes}` : ''}
+              </Text>
+            ))}
+        </View>
+
+        <View style={styles.formCard}>
+            <Text style={styles.sectionTitle}>Request trip money</Text>
+            <Text style={styles.muted}>
+              Requests are sent for approval. Submitting does not issue a payment.
+            </Text>
+            <ChoiceRow
+              values={['FOOD', 'SLEEPOUT', 'HOTEL_BNB', 'OTHER']}
+              value={moneyRequestType}
+              onChange={setMoneyRequestType}
+            />
+            <TextInput
+              keyboardType="decimal-pad"
+              placeholder="Amount (ZAR)"
+              placeholderTextColor="#8b9bb1"
+              style={styles.input}
+              value={moneyAmount}
+              onChangeText={setMoneyAmount}
+            />
+            <TextInput
+              multiline
+              placeholder="Reason"
+              placeholderTextColor="#8b9bb1"
+              style={[styles.input, styles.descriptionInput]}
+              value={moneyReason}
+              onChangeText={setMoneyReason}
+            />
+            <Button label="Request money" onPress={submitMoneyRequest} disabled={loading} />
+            {moneyRequests.slice(0, 5).map((request) => (
+              <Text key={request.id} style={styles.muted}>
+                {request.requestType} · {request.currency} {request.amount.toFixed(2)} · {request.status}
+              </Text>
+            ))}
+        </View>
 
         <View style={styles.formCard}>
           <Text style={styles.sectionTitle}>Report incident</Text>
@@ -336,6 +954,126 @@ export default function App() {
             onChangeText={setDescription}
           />
           <Button label="Submit incident" onPress={reportIncident} disabled={loading} />
+        </View>
+
+        <View style={styles.formCard}>
+          <Text style={styles.sectionTitle}>Fuel slip</Text>
+          <Text style={styles.muted}>
+            Select the trip above. Receipts are recorded for office verification; no photo is required.
+          </Text>
+          <TextInput
+            keyboardType="decimal-pad"
+            placeholder="Fuel quantity (litres)"
+            placeholderTextColor="#8b9bb1"
+            style={styles.input}
+            value={fuelQuantity}
+            onChangeText={setFuelQuantity}
+          />
+          <TextInput
+            keyboardType="decimal-pad"
+            placeholder="Price per litre"
+            placeholderTextColor="#8b9bb1"
+            style={styles.input}
+            value={fuelUnitPrice}
+            onChangeText={setFuelUnitPrice}
+          />
+          <TextInput
+            keyboardType="decimal-pad"
+            placeholder="Odometer reading"
+            placeholderTextColor="#8b9bb1"
+            style={styles.input}
+            value={fuelOdometer}
+            onChangeText={setFuelOdometer}
+          />
+          <TextInput
+            placeholder="Fuel station"
+            placeholderTextColor="#8b9bb1"
+            style={styles.input}
+            value={fuelStation}
+            onChangeText={setFuelStation}
+          />
+          <TextInput
+            placeholder="Receipt number (optional)"
+            placeholderTextColor="#8b9bb1"
+            style={styles.input}
+            value={fuelReceipt}
+            onChangeText={setFuelReceipt}
+          />
+          <Button label="Submit fuel slip" onPress={submitFuelSlip} disabled={loading} />
+        </View>
+
+        <View style={styles.formCard}>
+          <Text style={styles.sectionTitle}>Leave</Text>
+          {leaveBalances.map((balance) => (
+            <Text key={`${balance.leaveTypeId}-${balance.year}`} style={styles.muted}>
+              {balance.leaveType}: {balance.remainingDays ?? 0} days remaining
+            </Text>
+          ))}
+          {leaveTypes.length > 0 && (
+            <>
+              <Text style={styles.fieldLabel}>Leave type</Text>
+              <ChoiceRow
+                values={leaveTypes.map((type) => type.name)}
+                value={leaveTypes.find((type) => type.id === leaveTypeId)?.name ?? ''}
+                onChange={(name) => {
+                  const chosen = leaveTypes.find((type) => type.name === name);
+                  setLeaveTypeId(chosen?.id ?? null);
+                }}
+              />
+              <TextInput
+                placeholder="Start date (YYYY-MM-DD)"
+                placeholderTextColor="#8b9bb1"
+                style={styles.input}
+                value={leaveStartDate}
+                onChangeText={setLeaveStartDate}
+              />
+              <TextInput
+                placeholder="End date (YYYY-MM-DD)"
+                placeholderTextColor="#8b9bb1"
+                style={styles.input}
+                value={leaveEndDate}
+                onChangeText={setLeaveEndDate}
+              />
+              <TextInput
+                placeholder="Reason"
+                placeholderTextColor="#8b9bb1"
+                style={styles.input}
+                value={leaveReason}
+                onChangeText={setLeaveReason}
+              />
+              <Button label="Request leave" onPress={submitLeaveRequest} disabled={loading} />
+            </>
+          )}
+          {leaveRequests.slice(0, 4).map((request) => (
+            <Text key={request.id} style={styles.muted}>
+              {request.leaveType}: {request.startDate} – {request.endDate} · {request.status}
+            </Text>
+          ))}
+        </View>
+
+        <View style={styles.formCard}>
+          <Text style={styles.sectionTitle}>Timesheets · last 3 months</Text>
+          {timesheets.length === 0 ? (
+            <Text style={styles.muted}>No timesheet entries in this period.</Text>
+          ) : timesheets.map((entry) => (
+            <Text key={entry.id} style={styles.muted}>
+              {entry.entry_date ?? 'Date unavailable'} · {entry.clock_in_time?.slice(11, 16) ?? '—'}
+              {' – '}{entry.clock_out_time?.slice(11, 16) ?? 'In progress'}
+              {' · '}{entry.total_hours ?? 0} logged hours
+            </Text>
+          ))}
+          <Text style={styles.fieldLabel}>Overtime is not calculated; logged hours only.</Text>
+        </View>
+
+        <View style={styles.formCard}>
+          <Text style={styles.sectionTitle}>Fuel slip history</Text>
+          {fuelSlips.slice(0, 5).map((slip) => (
+            <Text key={slip.id} style={styles.muted}>
+              {slip.stationName ?? slip.slipNumber ?? 'Fuel entry'} · {slip.quantity ?? 0} L
+              {' · '}{slip.verificationDate ? 'Verified' : 'Awaiting office verification'}
+            </Text>
+          ))}
+          {fuelSlips.length === 0 && <Text style={styles.muted}>No fuel slips recorded.</Text>}
         </View>
 
         <View style={styles.formCard}>
@@ -428,6 +1166,16 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  syncBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: '#172439',
+    padding: 12,
+    borderRadius: 12,
+  },
+  queuedAction: { backgroundColor: '#3a2024', padding: 12, borderRadius: 10, gap: 8 },
   brand: { color: '#c6f36b', fontSize: 13, fontWeight: '800', letterSpacing: 2 },
   greeting: { color: '#f4f7fb', fontSize: 25, fontWeight: '700', marginTop: 6 },
   title: { color: '#f4f7fb', fontSize: 27, fontWeight: '700', marginTop: 20 },

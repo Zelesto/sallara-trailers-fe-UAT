@@ -12,6 +12,8 @@ export type Driver = {
   id: number;
   app_user_id?: number;
   appUserId?: number;
+  firstName?: string;
+  lastName?: string;
   first_name?: string;
   last_name?: string;
 };
@@ -21,9 +23,85 @@ export type Trip = {
   tripNumber?: string;
   status?: string;
   customerName?: string;
+  originLocation?: string;
+  destinationLocation?: string;
+  loadNumber?: string;
+  plannedStartDate?: string;
 };
 
-type ApiOptions = RequestInit & { authenticated?: boolean };
+export type TimesheetEntry = {
+  id: number;
+  entry_date?: string;
+  clock_in_time?: string;
+  clock_out_time?: string;
+  total_hours?: number;
+  status?: string;
+};
+
+export type LeaveType = {
+  id: number;
+  name: string;
+  code: string;
+};
+
+export type LeaveRequest = {
+  id: number;
+  leaveType: string;
+  startDate: string;
+  endDate: string;
+  durationDays: number;
+  status: string;
+  reason?: string;
+};
+
+export type LeaveBalance = {
+  leaveTypeId: number;
+  leaveType: string;
+  year: number;
+  remainingDays?: number;
+  pendingDays?: number;
+  usedDays?: number;
+};
+
+export type FuelSlip = {
+  id: number;
+  slipNumber?: string;
+  transactionDate?: string;
+  quantity?: number;
+  totalAmount?: number;
+  stationName?: string;
+  verificationDate?: string;
+};
+
+export type TripUpdate = {
+  id: number;
+  tripId: number;
+  eventType: string;
+  location?: string;
+  notes?: string;
+  occurredAt: string;
+};
+
+export type MoneyRequest = {
+  id: number;
+  tripId?: number;
+  requestType: string;
+  amount: number;
+  currency: string;
+  reason: string;
+  status: string;
+  requestedAt: string;
+  decisionNotes?: string;
+};
+
+type ApiOptions = RequestInit & { authenticated?: boolean; actionId?: string };
+
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
 
 export async function getStoredToken() {
   return SecureStore.getItemAsync(tokenKey);
@@ -39,13 +117,19 @@ export async function clearToken() {
 
 export async function api<T = unknown>(
   path: string,
-  { authenticated = true, ...options }: ApiOptions = {},
+  { authenticated = true, actionId, ...options }: ApiOptions = {},
 ): Promise<T> {
   if (!baseUrl) {
     throw new Error('Set EXPO_PUBLIC_API_BASE_URL to the confirmed Trailer dev API URL.');
   }
 
   const headers = new Headers(options.headers);
+  const method = options.method?.toUpperCase() ?? 'GET';
+  const hasIdempotentDriverAction =
+    path.startsWith('/driver/mobile/') || path === '/pods/scan';
+  if (hasIdempotentDriverAction && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    headers.set('X-Client-Action-Id', actionId ?? createActionId());
+  }
   if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -76,8 +160,16 @@ export async function api<T = unknown>(
       ? payload
       : String(body?.message ?? body?.error ?? response.statusText);
     if (response.status === 401) await clearToken();
-    throw new Error(detail || `Request failed (${response.status}).`);
+    throw new ApiError(detail || `Request failed (${response.status}).`, response.status);
   }
 
   return payload as T;
+}
+
+export function createActionId() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+    const random = Math.floor(Math.random() * 16);
+    const value = character === 'x' ? random : (random & 0x3) | 0x8;
+    return value.toString(16);
+  });
 }

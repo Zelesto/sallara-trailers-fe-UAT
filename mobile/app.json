@@ -3,6 +3,9 @@
     "name": "Trailers Driver",
     "slug": "trailers-driver",
     "version": "0.1.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "plugins": [
@@ -13,12 +16,16 @@
           "cameraPermission": "Allow Trailers Driver to take proof-of-delivery photos."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-sqlite",
+      "expo-updates"
     ],
     "ios": {
+      "bundleIdentifier": "com.zelesto.trailersdriver",
       "supportsTablet": true
     },
     "android": {
+      "package": "com.zelesto.trailersdriver",
       "predictiveBackGestureEnabled": false
     }
   }
