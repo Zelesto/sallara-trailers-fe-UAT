@@ -1,5 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
+import type { ComponentProps } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import {
   AppState,
   ActivityIndicator,
@@ -37,19 +39,43 @@ import type {
   Trip,
   User,
 } from './src/api';
+import {
+  formatTripDate,
+  leaveTypesWithAvailableBalance,
+  partitionTrips,
+  tripDate,
+} from './src/driverPresentation';
+import sallaraWordmark from './assets/sallara-wordmark.png';
 
 type Message = { text: string; error?: boolean } | null;
 type Page<T> = { content: T[]; totalPages: number };
+type DriverScreen = 'home' | 'clock' | 'trips' | 'tripDetail' | 'incident';
+type TripAction = 'fuel' | 'incident' | 'pod' | 'updates' | 'money' | null;
+type IconName = ComponentProps<typeof Ionicons>['name'];
 type CachedSession = { user: User; driver: Driver };
 type CachedDriverData = {
   trips: Trip[];
   clockedIn: boolean;
+  onBreak?: boolean;
   timesheets: TimesheetEntry[];
   leaveTypes: LeaveType[];
   leaveRequests: LeaveRequest[];
   leaveBalances: LeaveBalance[];
   fuelSlips: FuelSlip[];
   moneyRequests: MoneyRequest[];
+};
+
+const palette = {
+  orange: '#FD7500',
+  orangeSoft: '#FFF1E7',
+  ink: '#242A31',
+  muted: '#667085',
+  page: '#F7F7F8',
+  surface: '#FFFFFF',
+  border: '#E4E7EC',
+  success: '#17814B',
+  warning: '#B54708',
+  danger: '#B42318',
 };
 
 function formatLocalDateTime(date: Date) {
@@ -74,6 +100,11 @@ export default function App() {
   const [moneyRequests, setMoneyRequests] = useState<MoneyRequest[]>([]);
   const [tripUpdates, setTripUpdates] = useState<TripUpdate[]>([]);
   const [clockedIn, setClockedIn] = useState(false);
+  const [onBreak, setOnBreak] = useState(false);
+  const [screen, setScreen] = useState<DriverScreen>('home');
+  const [tripAction, setTripAction] = useState<TripAction>(null);
+  const [showLeaveRequest, setShowLeaveRequest] = useState(false);
+  const [showCompletedTrips, setShowCompletedTrips] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -86,6 +117,8 @@ export default function App() {
   const [incidentType, setIncidentType] = useState('BREAKDOWN');
   const [severity, setSeverity] = useState('MEDIUM');
   const [description, setDescription] = useState('');
+  const [incidentLocation, setIncidentLocation] = useState('');
+  const [requiresAssistance, setRequiresAssistance] = useState(false);
   const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [leaveTypeId, setLeaveTypeId] = useState<number | null>(null);
   const [leaveStartDate, setLeaveStartDate] = useState('');
@@ -183,7 +216,7 @@ export default function App() {
     try {
       const [allTrips, active, timesheetData, types, requests, balances, slips, money] = await Promise.all([
         fetchAllTrips(),
-        api<unknown>('/driver/mobile/timesheets/active'),
+        api<TimesheetEntry | null>('/driver/mobile/timesheets/active'),
         api<TimesheetEntry[]>(
           `/driver/mobile/timesheets?startDate=${dateParam(startDate)}&endDate=${dateParam(today)}`,
         ),
@@ -196,6 +229,7 @@ export default function App() {
       const data: CachedDriverData = {
         trips: allTrips,
         clockedIn: Boolean(active),
+        onBreak: Boolean(active?.break_start_time && !active?.break_end_time),
         timesheets: timesheetData,
         leaveTypes: types,
         leaveRequests: requests,
@@ -222,9 +256,13 @@ export default function App() {
   function applyDriverData(data: CachedDriverData) {
     setTrips(data.trips);
     setClockedIn(data.clockedIn);
+    setOnBreak(data.onBreak ?? false);
     setTimesheets(data.timesheets);
     setLeaveTypes(data.leaveTypes);
-    setLeaveTypeId((current) => current ?? data.leaveTypes[0]?.id ?? null);
+    const availableTypes = leaveTypesWithAvailableBalance(data.leaveTypes, data.leaveBalances);
+    setLeaveTypeId((current) => availableTypes.some((type) => type.id === current)
+      ? current
+      : availableTypes[0]?.id ?? null);
     setLeaveRequests(data.leaveRequests);
     setLeaveBalances(data.leaveBalances);
     setFuelSlips(data.fuelSlips);
@@ -256,6 +294,9 @@ export default function App() {
     setMoneyRequests([]);
     setTripUpdates([]);
     setSelectedTrip(null);
+    setScreen('home');
+    setTripAction(null);
+    setShowLeaveRequest(false);
     setPhoto(null);
     setQueuedActions([]);
     setQueuedCount(0);
@@ -459,6 +500,9 @@ export default function App() {
     setMoneyRequests([]);
     setTripUpdates([]);
     setSelectedTrip(null);
+    setScreen('home');
+    setTripAction(null);
+    setShowLeaveRequest(false);
     setPhoto(null);
     setClockedIn(false);
     setOffline(false);
@@ -469,16 +513,21 @@ export default function App() {
       : null);
   }
 
-  async function punch() {
+  async function punch(punchType: 'CLOCK_IN' | 'CLOCK_OUT' | 'BREAK_START' | 'BREAK_END') {
     if (!driver) return;
     await runAction(async () => {
       const result = await submitQueuedAction('/driver/mobile/punch', {
-        punch_type: clockedIn ? 'CLOCK_OUT' : 'CLOCK_IN',
+        punch_type: punchType,
         occurred_at: formatLocalDateTime(new Date()),
       });
       await refreshDriverData();
       return result;
-    }, clockedIn ? 'Clocked out.' : 'Clocked in.');
+    }, {
+      CLOCK_IN: 'Clocked in.',
+      CLOCK_OUT: 'Clocked out.',
+      BREAK_START: 'Break started.',
+      BREAK_END: 'Break ended.',
+    }[punchType]);
   }
 
   async function updateTrip(trip: Trip, action: 'start' | 'end') {
@@ -494,26 +543,38 @@ export default function App() {
       );
       setOdometer('');
       await refreshDriverData();
+      if (action === 'end') setTripAction('pod');
       return result;
     }, action === 'start' ? 'Trip started.' : 'Trip ended.');
   }
 
-  async function reportIncident() {
-    if (selectedTrip === null || !description.trim()) {
-      setMessage({ text: 'Choose a trip and enter an incident description.', error: true });
+  async function reportIncident(tripId: number | null = selectedTrip) {
+    if (!description.trim()) {
+      setMessage({ text: 'Enter an incident description.', error: true });
+      return;
+    }
+    if (tripId === null && !assignedVehicleId) {
+      setMessage({
+        text: 'No vehicle is assigned to your driver profile. Contact dispatch before reporting a standalone incident.',
+        error: true,
+      });
       return;
     }
     await runAction(async () => {
-      const result = await submitQueuedAction(
-        `/driver/mobile/trips/${selectedTrip}/incidents`,
-        {
-          incidentType,
-          severity,
-          description: description.trim(),
-          occurredAt: formatLocalDateTime(new Date()),
-        },
-      );
+      const path = tripId === null
+        ? '/driver/mobile/incidents'
+        : `/driver/mobile/trips/${tripId}/incidents`;
+      const result = await submitQueuedAction(path, {
+        incidentType,
+        severity,
+        description: description.trim(),
+        location: incidentLocation.trim() || undefined,
+        requiresAssistance,
+        occurredAt: formatLocalDateTime(new Date()),
+      });
       setDescription('');
+      setIncidentLocation('');
+      setRequiresAssistance(false);
       await refreshDriverData();
       return result;
     }, 'Incident reported.');
@@ -588,6 +649,14 @@ export default function App() {
       setMessage({ text: 'Choose a leave type, dates, and enter a reason.', error: true });
       return;
     }
+    if (!availableLeaveTypes.some((type) => type.id === leaveTypeId)) {
+      setMessage({ text: 'You do not have an available balance for that leave type.', error: true });
+      return;
+    }
+    if (leaveEndDate < leaveStartDate) {
+      setMessage({ text: 'The leave end date must be on or after the start date.', error: true });
+      return;
+    }
     await runAction(async () => {
       const result = await submitQueuedAction('/driver/mobile/leave/requests', {
           leave_type_id: leaveTypeId,
@@ -596,6 +665,7 @@ export default function App() {
           reason: leaveReason.trim(),
       });
       setLeaveReason('');
+      setShowLeaveRequest(false);
       await refreshDriverData();
       return result;
     }, 'Leave request submitted for approval.');
@@ -682,6 +752,7 @@ export default function App() {
         type: photo.mimeType ?? 'image/jpeg',
       });
       setPhoto(null);
+      setTripAction(null);
       return result;
     }, 'POD photo uploaded.');
   }
@@ -712,27 +783,64 @@ export default function App() {
   }
 
   const selectedTripRecord = trips.find((trip) => trip.id === selectedTrip);
+  const tripGroups = partitionTrips(trips);
+  const availableLeaveTypes = leaveTypesWithAvailableBalance(leaveTypes, leaveBalances);
   const firstName = driver?.firstName ?? driver?.first_name;
+  const assignedVehicleId = driver?.assignedVehicleId ?? driver?.assigned_vehicle_id;
+
+  function openTrip(trip: Trip) {
+    setSelectedTrip(trip.id);
+    setTripAction(null);
+    setScreen('tripDetail');
+    void loadTripUpdates(trip.id);
+  }
+
+  function renderTripCard(trip: Trip) {
+    const status = String(trip.status ?? 'ASSIGNED').replace(/_/g, ' ');
+    return (
+      <Pressable
+        key={trip.id}
+        accessibilityRole="button"
+        accessibilityLabel={`Open ${trip.tripNumber ?? `trip ${trip.id}`}`}
+        onPress={() => openTrip(trip)}
+        style={styles.tripCard}
+      >
+        <View style={styles.tripHeading}>
+          <Text style={styles.tripNumber}>{trip.tripNumber ?? `Trip ${trip.id}`}</Text>
+          <Text style={styles.badge}>{status}</Text>
+        </View>
+        <Text style={styles.routeText}>
+          {trip.originLocation ?? trip.originCity ?? 'Origin pending'}
+          {'  →  '}
+          {trip.destinationLocation ?? trip.destinationCity ?? 'Destination pending'}
+        </Text>
+        <View style={styles.tripFooter}>
+          <Text style={styles.muted}>{formatTripDate(tripDate(trip))}</Text>
+          <Ionicons name="chevron-forward" size={18} color={palette.muted} />
+        </View>
+      </Pressable>
+    );
+  }
 
   if (!user || !driver) {
     return (
       <View style={styles.loginPage}>
-        <StatusBar style="light" />
-        <Text style={styles.brand}>TRAILERS</Text>
+        <StatusBar style="dark" />
+        <Image source={sallaraWordmark} style={styles.loginLogo} resizeMode="contain" accessibilityLabel="Sallara Nationwide Logistics" />
         <Text style={styles.title}>Driver sign in</Text>
-        <Text style={styles.subtitle}>Sign in with your existing driver account.</Text>
+        <Text style={styles.subtitle}>Use your Sallara driver account to continue.</Text>
         <TextInput
           autoCapitalize="none"
           keyboardType="email-address"
           placeholder="Email"
-          placeholderTextColor="#8b9bb1"
+          placeholderTextColor={palette.muted}
           style={styles.input}
           value={email}
           onChangeText={setEmail}
         />
         <TextInput
           placeholder="Password"
-          placeholderTextColor="#8b9bb1"
+          placeholderTextColor={palette.muted}
           secureTextEntry
           style={styles.input}
           value={password}
@@ -740,26 +848,44 @@ export default function App() {
         />
         {message && <Text style={styles.errorText}>{message.text}</Text>}
         <Button label="Sign in" onPress={signIn} disabled={loading || !email || !password} />
-        {loading && <ActivityIndicator color="#c6f36b" style={styles.spinner} />}
-        <Text style={styles.footer}>Driver access only</Text>
+        {loading && <ActivityIndicator color={palette.orange} style={styles.spinner} />}
+        <Text style={styles.footer}>Secure driver access</Text>
       </View>
     );
   }
 
   return (
     <View style={styles.page}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
-          <View>
-            <Text style={styles.brand}>TRAILERS</Text>
-            <Text style={styles.greeting}>
-              Hi, {firstName ?? user.email.split('@')[0]}
+          {screen === 'home' ? (
+            <Image source={sallaraWordmark} style={styles.headerLogo} resizeMode="contain" accessibilityLabel="Sallara" />
+          ) : (
+            <IconButton
+              icon="arrow-back-outline"
+              label="Go back"
+              onPress={() => {
+                if (screen === 'tripDetail') setScreen('trips');
+                else setScreen('home');
+              }}
+            />
+          )}
+          <View style={styles.headerTitle}>
+            <Text style={styles.eyebrow}>SALLARA DRIVER</Text>
+            <Text style={styles.screenTitle}>
+              {screen === 'home' ? `Hello, ${firstName ?? user.email.split('@')[0]}` : {
+                clock: 'Clock & leave',
+                trips: 'My trips',
+                tripDetail: 'Trip details',
+                incident: 'Report incident',
+                home: 'Driver',
+              }[screen]}
             </Text>
           </View>
-          <Pressable onPress={signOut}>
-            <Text style={styles.signOut}>Sign out</Text>
-          </Pressable>
+          {screen === 'home' && (
+            <IconButton icon="log-out-outline" label="Sign out" onPress={signOut} />
+          )}
         </View>
 
         {message && (
@@ -767,14 +893,45 @@ export default function App() {
             {message.text}
           </Text>
         )}
-        <View style={styles.syncBar}>
-          <Text style={styles.muted}>
-            {offline ? 'OFFLINE · showing saved data' : 'ONLINE'}
-            {queuedCount > 0 ? ` · ${queuedCount} action(s) not synced` : ''}
-          </Text>
-          <Button label="Sync now" onPress={syncNow} disabled={loading} secondary />
-        </View>
-        {queuedActions.map((action) => (
+        {screen === 'home' && (
+          <View style={styles.featureList}>
+            <FeatureTile
+              icon="time-outline"
+              title="Clock & leave"
+              subtitle={onBreak ? 'On break' : clockedIn ? 'Clocked in' : 'Clocked out'}
+              onPress={() => setScreen('clock')}
+            />
+            <FeatureTile
+              icon="car-outline"
+              title="My trips"
+              subtitle={`${partitionTrips(trips).openTrips.length} open trip(s)`}
+              onPress={() => setScreen('trips')}
+            />
+            <FeatureTile
+              icon="warning-outline"
+              title="Report an incident"
+              subtitle="Driver or assigned vehicle · no trip required"
+              onPress={() => {
+                setSelectedTrip(null);
+                setScreen('incident');
+              }}
+            />
+          </View>
+        )}
+        {screen === 'home' && (
+          <View style={styles.syncBar}>
+            <View style={styles.syncCopy}>
+              <Ionicons name={offline ? 'cloud-offline-outline' : 'cloud-done-outline'} size={20}
+                color={offline ? palette.warning : palette.success} />
+              <Text style={styles.muted}>
+                {offline ? 'Offline mode' : 'Connected'}
+                {queuedCount > 0 ? ` · ${queuedCount} action(s) waiting to sync` : ''}
+              </Text>
+            </View>
+            <IconButton icon="sync-outline" label="Sync now" onPress={syncNow} disabled={loading} />
+          </View>
+        )}
+        {screen === 'home' && queuedActions.map((action) => (
           <View key={action.clientActionId} style={styles.queuedAction}>
             <Text style={styles.errorText}>
               {action.status === 'NEEDS_ATTENTION'
@@ -800,74 +957,116 @@ export default function App() {
           </View>
         ))}
 
-        <View style={styles.clockCard}>
-          <Text style={styles.sectionTitle}>Your shift</Text>
-          <Text style={styles.status}>{clockedIn ? 'CLOCKED IN' : 'CLOCKED OUT'}</Text>
-          <Button
-            label={hasQueuedAction('/driver/mobile/punch')
-              ? 'Clock action waiting to sync'
-              : clockedIn ? 'Clock out' : 'Clock in'}
-            onPress={punch}
-            disabled={loading || hasQueuedAction('/driver/mobile/punch')}
-          />
-        </View>
-
-        <Text style={styles.sectionTitle}>My trips</Text>
-        {trips.length === 0 ? (
-          <Text style={styles.muted}>No trips are currently assigned to you.</Text>
-        ) : (
-          trips.map((trip) => {
-            const status = String(trip.status ?? '').toUpperCase();
-            const canStart = ['ASSIGNED', 'PLANNED'].includes(status);
-            const canEnd = status === 'IN_PROGRESS';
-            return (
-              <Pressable
-                key={trip.id}
-                onPress={() => {
-                  setSelectedTrip(trip.id);
-                  void loadTripUpdates(trip.id);
-                }}
-                style={[styles.tripCard, selectedTrip === trip.id && styles.selectedTrip]}
-              >
-                <View style={styles.tripHeading}>
-                  <Text style={styles.tripNumber}>
-                    {trip.tripNumber ?? `Trip ${trip.id}`}
-                  </Text>
-                  <Text style={styles.badge}>{status.replace(/_/g, ' ')}</Text>
-                </View>
-                <Text style={styles.muted}>{trip.customerName ?? 'Assigned trip'}</Text>
-                {(trip.originLocation || trip.destinationLocation || trip.loadNumber) && (
-                  <Text style={styles.muted}>
-                    {[trip.loadNumber, trip.originLocation, trip.destinationLocation]
-                      .filter(Boolean)
-                      .join('  ·  ')}
-                  </Text>
-                )}
-                {selectedTrip === trip.id && (canStart || canEnd) && (
-                  <View style={styles.tripActions}>
-                    <TextInput
-                      keyboardType="decimal-pad"
-                      placeholder="Odometer reading"
-                      placeholderTextColor="#8b9bb1"
-                      style={styles.input}
-                      value={odometer}
-                      onChangeText={setOdometer}
-                    />
-                    <Button
-                      label={canStart ? 'Start trip' : 'End trip'}
-                      onPress={() => updateTrip(trip, canStart ? 'start' : 'end')}
-                      disabled={loading || hasQueuedAction(`/driver/mobile/trips/${trip.id}/${canStart ? 'start' : 'end'}`)}
-                    />
-                  </View>
-                )}
-              </Pressable>
-            );
-          })
+        {screen === 'clock' && (
+          <View style={styles.clockCard}>
+            <Text style={styles.eyebrow}>TODAY'S SHIFT</Text>
+            <Text style={styles.status}>{onBreak ? 'ON BREAK' : clockedIn ? 'CLOCKED IN' : 'CLOCKED OUT'}</Text>
+            <View style={styles.buttonRow}>
+              <Button
+                label={clockedIn ? 'Clock out' : 'Clock in'}
+                icon={clockedIn ? 'log-out-outline' : 'log-in-outline'}
+                onPress={() => punch(clockedIn ? 'CLOCK_OUT' : 'CLOCK_IN')}
+                disabled={loading || hasQueuedAction('/driver/mobile/punch')}
+                fill
+              />
+              <Button
+                label={onBreak ? 'End break' : 'Start break'}
+                icon={onBreak ? 'play-outline' : 'cafe-outline'}
+                onPress={() => punch(onBreak ? 'BREAK_END' : 'BREAK_START')}
+                disabled={loading || !clockedIn || hasQueuedAction('/driver/mobile/punch')}
+                secondary
+                fill
+              />
+            </View>
+            {!clockedIn && <Text style={styles.muted}>Clock in before starting a break.</Text>}
+          </View>
         )}
 
+        {screen === 'trips' && (
+          <>
+            <Text style={styles.sectionTitle}>Open trips ({tripGroups.openTrips.length})</Text>
+            {tripGroups.openTrips.length === 0
+              ? <Text style={styles.emptyState}>No open trips are currently assigned to you.</Text>
+              : tripGroups.openTrips.map(renderTripCard)}
+            {tripGroups.completedTrips.length > 0 && (
+              <View style={styles.formCard}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${showCompletedTrips ? 'Hide' : 'Show'} completed trips`}
+                  onPress={() => setShowCompletedTrips((value) => !value)}
+                  style={styles.tripHeading}
+                >
+                  <Text style={styles.sectionTitle}>Completed trips ({tripGroups.completedTrips.length})</Text>
+                  <Ionicons name={showCompletedTrips ? 'chevron-up' : 'chevron-down'} size={20} color={palette.ink} />
+                </Pressable>
+                {showCompletedTrips && tripGroups.completedTrips.map(renderTripCard)}
+              </View>
+            )}
+          </>
+        )}
+
+        {screen === 'tripDetail' && selectedTripRecord && (
+          <>
+        <View style={styles.formCard}>
+              <View style={styles.tripHeading}>
+                <Text style={styles.tripNumber}>{selectedTripRecord.tripNumber ?? `Trip ${selectedTripRecord.id}`}</Text>
+                <Text style={styles.badge}>{String(selectedTripRecord.status ?? '').replace(/_/g, ' ')}</Text>
+              </View>
+              <Text style={styles.routeText}>
+                {selectedTripRecord.originLocation ?? selectedTripRecord.originCity ?? 'Origin pending'}
+                {'  →  '}
+                {selectedTripRecord.destinationLocation ?? selectedTripRecord.destinationCity ?? 'Destination pending'}
+              </Text>
+              <Text style={styles.muted}>{formatTripDate(tripDate(selectedTripRecord))}</Text>
+              {selectedTripRecord.loadNumber && <Text style={styles.muted}>Load {selectedTripRecord.loadNumber}</Text>}
+            </View>
+            {(['ASSIGNED', 'PLANNED'].includes(String(selectedTripRecord.status ?? '').toUpperCase())
+              || String(selectedTripRecord.status ?? '').toUpperCase() === 'IN_PROGRESS') && (
+              <View style={styles.formCard}>
+                <Text style={styles.sectionTitle}>
+                  {String(selectedTripRecord.status ?? '').toUpperCase() === 'IN_PROGRESS' ? 'End trip' : 'Start trip'}
+                </Text>
+                <TextInput
+                  keyboardType="decimal-pad"
+                  placeholder="Current odometer reading"
+                  placeholderTextColor={palette.muted}
+                  style={styles.input}
+                  value={odometer}
+                  onChangeText={setOdometer}
+                />
+                {String(selectedTripRecord.status ?? '').toUpperCase() === 'IN_PROGRESS' && (
+                  <Button label="Quick POD scan" icon="camera-outline" onPress={() => setTripAction('pod')} secondary />
+                )}
+                <Button
+                  label={String(selectedTripRecord.status ?? '').toUpperCase() === 'IN_PROGRESS' ? 'End trip' : 'Start trip'}
+                  icon={String(selectedTripRecord.status ?? '').toUpperCase() === 'IN_PROGRESS' ? 'checkmark-done-outline' : 'play-circle-outline'}
+                  onPress={() => updateTrip(
+                    selectedTripRecord,
+                    String(selectedTripRecord.status ?? '').toUpperCase() === 'IN_PROGRESS' ? 'end' : 'start',
+                  )}
+                  disabled={loading || hasQueuedAction(
+                    `/driver/mobile/trips/${selectedTripRecord.id}/${String(selectedTripRecord.status ?? '').toUpperCase() === 'IN_PROGRESS' ? 'end' : 'start'}`,
+                  )}
+                />
+              </View>
+            )}
+            <View style={styles.formCard}>
+              <Text style={styles.sectionTitle}>Trip actions</Text>
+              <View style={styles.actionGrid}>
+                <ActionTile icon="receipt-outline" label="Fuel slip" onPress={() => setTripAction('fuel')} />
+                <ActionTile icon="warning-outline" label="Incident" onPress={() => setTripAction('incident')} />
+                <ActionTile icon="document-text-outline" label="POD / documents" onPress={() => setTripAction('pod')} />
+                <ActionTile icon="navigate-outline" label="Trip update" onPress={() => setTripAction('updates')} />
+                <ActionTile icon="cash-outline" label="Money request" onPress={() => setTripAction('money')} />
+              </View>
+            </View>
+          </>
+        )}
+
+        {screen === 'tripDetail' && tripAction === 'updates' && (
         <View style={styles.formCard}>
             <Text style={styles.sectionTitle}>Trip progress update</Text>
-            <Text style={styles.muted}>Select a trip above before adding an update.</Text>
+            <Text style={styles.muted}>Updates are linked to this trip.</Text>
             <ChoiceRow
               values={['ARRIVAL', 'LOADING', 'DELAY', 'CHECKPOINT', 'DRIVER_NOTE']}
               value={progressType}
@@ -875,7 +1074,7 @@ export default function App() {
             />
             <TextInput
               placeholder="Location (optional)"
-              placeholderTextColor="#8b9bb1"
+              placeholderTextColor={palette.muted}
               style={styles.input}
               value={progressLocation}
               onChangeText={setProgressLocation}
@@ -883,7 +1082,7 @@ export default function App() {
             <TextInput
               multiline
               placeholder="What is happening?"
-              placeholderTextColor="#8b9bb1"
+              placeholderTextColor={palette.muted}
               style={[styles.input, styles.descriptionInput]}
               value={progressNotes}
               onChangeText={setProgressNotes}
@@ -896,7 +1095,9 @@ export default function App() {
               </Text>
             ))}
         </View>
+        )}
 
+        {screen === 'tripDetail' && tripAction === 'money' && (
         <View style={styles.formCard}>
             <Text style={styles.sectionTitle}>Request trip money</Text>
             <Text style={styles.muted}>
@@ -910,7 +1111,7 @@ export default function App() {
             <TextInput
               keyboardType="decimal-pad"
               placeholder="Amount (ZAR)"
-              placeholderTextColor="#8b9bb1"
+              placeholderTextColor={palette.muted}
               style={styles.input}
               value={moneyAmount}
               onChangeText={setMoneyAmount}
@@ -918,7 +1119,7 @@ export default function App() {
             <TextInput
               multiline
               placeholder="Reason"
-              placeholderTextColor="#8b9bb1"
+              placeholderTextColor={palette.muted}
               style={[styles.input, styles.descriptionInput]}
               value={moneyReason}
               onChangeText={setMoneyReason}
@@ -930,9 +1131,17 @@ export default function App() {
               </Text>
             ))}
         </View>
+        )}
 
+        {(screen === 'tripDetail' && tripAction === 'incident')
+          || screen === 'incident' ? (
         <View style={styles.formCard}>
           <Text style={styles.sectionTitle}>Report incident</Text>
+          {screen === 'incident' && (
+            <Text style={styles.muted}>
+              Driver: {firstName} · Assigned vehicle: {assignedVehicleId ?? 'none'}
+            </Text>
+          )}
           <Text style={styles.fieldLabel}>Incident type</Text>
           <ChoiceRow
             values={['BREAKDOWN', 'ACCIDENT', 'DELAY', 'OTHER']}
@@ -946,25 +1155,45 @@ export default function App() {
             onChange={setSeverity}
           />
           <TextInput
+            placeholder="Location (optional)"
+            placeholderTextColor={palette.muted}
+            style={styles.input}
+            value={incidentLocation}
+            onChangeText={setIncidentLocation}
+          />
+          <TextInput
             multiline
             placeholder="Describe what happened"
-            placeholderTextColor="#8b9bb1"
+            placeholderTextColor={palette.muted}
             style={[styles.input, styles.descriptionInput]}
             value={description}
             onChangeText={setDescription}
           />
-          <Button label="Submit incident" onPress={reportIncident} disabled={loading} />
+          <Button
+            label={requiresAssistance ? 'Assistance requested' : 'Request immediate assistance'}
+            icon={requiresAssistance ? 'checkmark-circle' : 'alert-circle-outline'}
+            onPress={() => setRequiresAssistance((value) => !value)}
+            secondary={!requiresAssistance}
+          />
+          <Button
+            label="Submit incident"
+            icon="send-outline"
+            onPress={() => reportIncident(screen === 'incident' ? null : selectedTrip)}
+            disabled={loading || (screen === 'incident' && !assignedVehicleId)}
+          />
         </View>
+        ) : null}
 
+        {screen === 'tripDetail' && tripAction === 'fuel' && (
         <View style={styles.formCard}>
           <Text style={styles.sectionTitle}>Fuel slip</Text>
           <Text style={styles.muted}>
-            Select the trip above. Receipts are recorded for office verification; no photo is required.
+          This slip is linked to the selected trip and sent for office verification.
           </Text>
           <TextInput
             keyboardType="decimal-pad"
             placeholder="Fuel quantity (litres)"
-            placeholderTextColor="#8b9bb1"
+            placeholderTextColor={palette.muted}
             style={styles.input}
             value={fuelQuantity}
             onChangeText={setFuelQuantity}
@@ -972,7 +1201,7 @@ export default function App() {
           <TextInput
             keyboardType="decimal-pad"
             placeholder="Price per litre"
-            placeholderTextColor="#8b9bb1"
+            placeholderTextColor={palette.muted}
             style={styles.input}
             value={fuelUnitPrice}
             onChangeText={setFuelUnitPrice}
@@ -980,63 +1209,77 @@ export default function App() {
           <TextInput
             keyboardType="decimal-pad"
             placeholder="Odometer reading"
-            placeholderTextColor="#8b9bb1"
+            placeholderTextColor={palette.muted}
             style={styles.input}
             value={fuelOdometer}
             onChangeText={setFuelOdometer}
           />
           <TextInput
             placeholder="Fuel station"
-            placeholderTextColor="#8b9bb1"
+            placeholderTextColor={palette.muted}
             style={styles.input}
             value={fuelStation}
             onChangeText={setFuelStation}
           />
           <TextInput
             placeholder="Receipt number (optional)"
-            placeholderTextColor="#8b9bb1"
+            placeholderTextColor={palette.muted}
             style={styles.input}
             value={fuelReceipt}
             onChangeText={setFuelReceipt}
           />
           <Button label="Submit fuel slip" onPress={submitFuelSlip} disabled={loading} />
         </View>
+        )}
 
+        {screen === 'clock' && (
         <View style={styles.formCard}>
           <Text style={styles.sectionTitle}>Leave</Text>
-          {leaveBalances.map((balance) => (
-            <Text key={`${balance.leaveTypeId}-${balance.year}`} style={styles.muted}>
-              {balance.leaveType}: {balance.remainingDays ?? 0} days remaining
+          {availableLeaveTypes.map((type) => {
+            const balance = leaveBalances.find((item) => item.leaveTypeId === type.id);
+            return (
+            <Text key={type.id} style={styles.muted}>
+              {type.name}: {balance?.remainingDays ?? 0} days available
             </Text>
-          ))}
-          {leaveTypes.length > 0 && (
+            );
+          })}
+          {availableLeaveTypes.length === 0 && (
+            <Text style={styles.muted}>No leave balance is currently available to request.</Text>
+          )}
+          <Button
+            label={showLeaveRequest ? 'Hide leave options' : '+ Apply for leave'}
+            icon={showLeaveRequest ? 'close-outline' : 'add-circle-outline'}
+            onPress={() => setShowLeaveRequest((value) => !value)}
+            secondary={!showLeaveRequest}
+          />
+          {showLeaveRequest && availableLeaveTypes.length > 0 && (
             <>
               <Text style={styles.fieldLabel}>Leave type</Text>
               <ChoiceRow
-                values={leaveTypes.map((type) => type.name)}
-                value={leaveTypes.find((type) => type.id === leaveTypeId)?.name ?? ''}
+                values={availableLeaveTypes.map((type) => type.name)}
+                value={availableLeaveTypes.find((type) => type.id === leaveTypeId)?.name ?? ''}
                 onChange={(name) => {
-                  const chosen = leaveTypes.find((type) => type.name === name);
+                  const chosen = availableLeaveTypes.find((type) => type.name === name);
                   setLeaveTypeId(chosen?.id ?? null);
                 }}
               />
               <TextInput
                 placeholder="Start date (YYYY-MM-DD)"
-                placeholderTextColor="#8b9bb1"
+                placeholderTextColor={palette.muted}
                 style={styles.input}
                 value={leaveStartDate}
                 onChangeText={setLeaveStartDate}
               />
               <TextInput
                 placeholder="End date (YYYY-MM-DD)"
-                placeholderTextColor="#8b9bb1"
+                placeholderTextColor={palette.muted}
                 style={styles.input}
                 value={leaveEndDate}
                 onChangeText={setLeaveEndDate}
               />
               <TextInput
                 placeholder="Reason"
-                placeholderTextColor="#8b9bb1"
+                placeholderTextColor={palette.muted}
                 style={styles.input}
                 value={leaveReason}
                 onChangeText={setLeaveReason}
@@ -1050,7 +1293,9 @@ export default function App() {
             </Text>
           ))}
         </View>
+        )}
 
+        {screen === 'clock' && (
         <View style={styles.formCard}>
           <Text style={styles.sectionTitle}>Timesheets · last 3 months</Text>
           {timesheets.length === 0 ? (
@@ -1064,7 +1309,9 @@ export default function App() {
           ))}
           <Text style={styles.fieldLabel}>Overtime is not calculated; logged hours only.</Text>
         </View>
+        )}
 
+        {screen === 'tripDetail' && (
         <View style={styles.formCard}>
           <Text style={styles.sectionTitle}>Fuel slip history</Text>
           {fuelSlips.slice(0, 5).map((slip) => (
@@ -1075,7 +1322,9 @@ export default function App() {
           ))}
           {fuelSlips.length === 0 && <Text style={styles.muted}>No fuel slips recorded.</Text>}
         </View>
+        )}
 
+        {screen === 'tripDetail' && tripAction === 'pod' && (
         <View style={styles.formCard}>
           <Text style={styles.sectionTitle}>Proof of delivery</Text>
           <Text style={styles.muted}>
@@ -1093,7 +1342,8 @@ export default function App() {
             <Button label="Upload POD" onPress={uploadPod} disabled={loading || !photo} fill />
           </View>
         </View>
-        {loading && <ActivityIndicator color="#c6f36b" style={styles.spinner} />}
+        )}
+        {loading && <ActivityIndicator color={palette.orange} style={styles.spinner} />}
       </ScrollView>
     </View>
   );
@@ -1127,12 +1377,14 @@ function ChoiceRow({
 
 function Button({
   label,
+  icon,
   onPress,
   disabled,
   secondary = false,
   fill = false,
 }: {
   label: string;
+  icon?: IconName;
   onPress: () => void;
   disabled?: boolean;
   secondary?: boolean;
@@ -1150,53 +1402,187 @@ function Button({
         disabled && styles.buttonDisabled,
       ]}
     >
+      {icon && <Ionicons name={icon} size={19} color={secondary ? palette.orange : '#FFFFFF'} />}
       <Text style={[styles.buttonText, secondary && styles.secondaryButtonText]}>{label}</Text>
     </Pressable>
   );
 }
 
+function IconButton({
+  icon,
+  label,
+  onPress,
+  disabled,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.iconButton, disabled && styles.buttonDisabled]}
+    >
+      <Ionicons name={icon} size={22} color={palette.ink} />
+    </Pressable>
+  );
+}
+
+function FeatureTile({
+  icon,
+  title,
+  subtitle,
+  onPress,
+}: {
+  icon: IconName;
+  title: string;
+  subtitle: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={styles.featureTile}>
+      <View style={styles.featureIcon}>
+        <Ionicons name={icon} size={25} color={palette.orange} />
+      </View>
+      <View style={styles.featureCopy}>
+        <Text style={styles.featureTitle}>{title}</Text>
+        <Text style={styles.featureSubtitle}>{subtitle}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={20} color={palette.muted} />
+    </Pressable>
+  );
+}
+
+function ActionTile({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={styles.actionTile}>
+      <Ionicons name={icon} size={23} color={palette.orange} />
+      <Text style={styles.actionTileText}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#0b1524' },
-  content: { padding: 22, paddingTop: 58, paddingBottom: 42, gap: 16 },
+  page: { flex: 1, backgroundColor: palette.page },
+  content: { padding: 20, paddingTop: 56, paddingBottom: 42, gap: 16 },
   loginPage: {
     flex: 1,
     justifyContent: 'center',
-    backgroundColor: '#0b1524',
+    backgroundColor: palette.page,
     padding: 26,
     gap: 14,
   },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  loginLogo: { width: 220, height: 110, alignSelf: 'center', marginBottom: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headerTitle: { flex: 1 },
+  headerLogo: { width: 54, height: 50 },
+  screenTitle: { color: palette.ink, fontSize: 21, fontWeight: '800', marginTop: 2 },
+  eyebrow: { color: palette.orange, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.border,
+  },
+  featureList: { gap: 12 },
+  featureTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 18,
+    padding: 16,
+    minHeight: 88,
+  },
+  featureIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    backgroundColor: palette.orangeSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  featureCopy: { flex: 1, gap: 4 },
+  featureTitle: { color: palette.ink, fontSize: 16, fontWeight: '800' },
+  featureSubtitle: { color: palette.muted, fontSize: 13 },
   syncBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    backgroundColor: '#172439',
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.border,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 14,
   },
-  queuedAction: { backgroundColor: '#3a2024', padding: 12, borderRadius: 10, gap: 8 },
-  brand: { color: '#c6f36b', fontSize: 13, fontWeight: '800', letterSpacing: 2 },
-  greeting: { color: '#f4f7fb', fontSize: 25, fontWeight: '700', marginTop: 6 },
-  title: { color: '#f4f7fb', fontSize: 27, fontWeight: '700', marginTop: 20 },
-  subtitle: { color: '#9eacbf', fontSize: 15, marginBottom: 10 },
-  signOut: { color: '#c6f36b', fontWeight: '600' },
-  sectionTitle: { color: '#f4f7fb', fontSize: 18, fontWeight: '700', marginBottom: 10 },
-  clockCard: { backgroundColor: '#172439', borderRadius: 18, padding: 18, gap: 10 },
-  status: { color: '#c6f36b', fontWeight: '800', letterSpacing: 1, marginBottom: 4 },
-  tripCard: { backgroundColor: '#172439', borderRadius: 16, padding: 16, gap: 8 },
-  selectedTrip: { borderWidth: 1, borderColor: '#c6f36b' },
+  syncCopy: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  queuedAction: { backgroundColor: '#FEE4E2', padding: 12, borderRadius: 12, gap: 8 },
+  title: { color: palette.ink, fontSize: 27, fontWeight: '800', marginTop: 20 },
+  subtitle: { color: palette.muted, fontSize: 15, marginBottom: 10 },
+  sectionTitle: { color: palette.ink, fontSize: 18, fontWeight: '800', marginBottom: 4 },
+  clockCard: {
+    backgroundColor: palette.surface,
+    borderColor: palette.border,
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 18,
+    gap: 12,
+  },
+  status: { color: palette.ink, fontSize: 22, fontWeight: '800', marginBottom: 2 },
+  buttonRow: { flexDirection: 'row', gap: 10 },
+  tripCard: {
+    backgroundColor: palette.surface,
+    borderColor: palette.border,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    gap: 9,
+  },
   tripHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  tripNumber: { color: '#f4f7fb', fontSize: 16, fontWeight: '700' },
-  badge: { color: '#c6f36b', fontSize: 11, fontWeight: '700' },
-  muted: { color: '#9eacbf', fontSize: 13 },
-  tripActions: { gap: 10, marginTop: 8 },
-  formCard: { backgroundColor: '#172439', borderRadius: 18, padding: 18, gap: 12 },
-  fieldLabel: { color: '#c2cede', fontSize: 13, fontWeight: '600' },
+  tripNumber: { color: palette.ink, fontSize: 16, fontWeight: '800' },
+  badge: { color: palette.orange, fontSize: 11, fontWeight: '800' },
+  routeText: { color: palette.ink, fontSize: 15, fontWeight: '700', lineHeight: 22 },
+  tripFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  muted: { color: palette.muted, fontSize: 13, lineHeight: 19 },
+  emptyState: {
+    color: palette.muted,
+    backgroundColor: palette.surface,
+    borderRadius: 14,
+    padding: 16,
+    fontSize: 14,
+  },
+  formCard: {
+    backgroundColor: palette.surface,
+    borderColor: palette.border,
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 18,
+    gap: 12,
+  },
+  fieldLabel: { color: palette.ink, fontSize: 13, fontWeight: '700' },
   input: {
-    color: '#f4f7fb',
-    backgroundColor: '#0f1b2c',
-    borderColor: '#2a3a50',
+    color: palette.ink,
+    backgroundColor: '#FFFFFF',
+    borderColor: palette.border,
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
@@ -1205,7 +1591,9 @@ const styles = StyleSheet.create({
   },
   descriptionInput: { minHeight: 88, textAlignVertical: 'top' },
   button: {
-    backgroundColor: '#c6f36b',
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: palette.orange,
     borderRadius: 12,
     paddingVertical: 14,
     paddingHorizontal: 16,
@@ -1214,32 +1602,45 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   buttonFill: { flex: 1 },
-  buttonText: { color: '#17220d', fontSize: 15, fontWeight: '800' },
-  secondaryButton: { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#c6f36b' },
-  secondaryButtonText: { color: '#c6f36b' },
+  buttonText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  secondaryButton: { backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.orange },
+  secondaryButtonText: { color: palette.orange },
   buttonDisabled: { opacity: 0.5 },
   choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  choice: { borderColor: '#36465a', borderWidth: 1, borderRadius: 10, padding: 9 },
-  choiceSelected: { borderColor: '#c6f36b', backgroundColor: '#26371e' },
-  choiceText: { color: '#b8c5d5', fontSize: 11, fontWeight: '700' },
-  choiceTextSelected: { color: '#c6f36b' },
+  choice: { borderColor: palette.border, borderWidth: 1, borderRadius: 10, padding: 9 },
+  choiceSelected: { borderColor: palette.orange, backgroundColor: palette.orangeSoft },
+  choiceText: { color: palette.muted, fontSize: 11, fontWeight: '700' },
+  choiceTextSelected: { color: palette.orange },
+  actionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  actionTile: {
+    flexBasis: '30%',
+    flexGrow: 1,
+    minHeight: 80,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: palette.orangeSoft,
+    borderRadius: 14,
+    padding: 10,
+  },
+  actionTileText: { color: palette.ink, fontSize: 12, fontWeight: '700', textAlign: 'center' },
   podActions: { flexDirection: 'row', gap: 10 },
   preview: { width: '100%', height: 190, borderRadius: 12, marginTop: 4 },
-  errorText: { color: '#ff9999', lineHeight: 20 },
+  errorText: { color: palette.danger, lineHeight: 20 },
   errorBanner: {
-    color: '#ffc0ba',
-    backgroundColor: '#3a2024',
+    color: palette.danger,
+    backgroundColor: '#FEE4E2',
     padding: 12,
     borderRadius: 10,
     overflow: 'hidden',
   },
   successBanner: {
-    color: '#d8f6ae',
-    backgroundColor: '#23351d',
+    color: palette.success,
+    backgroundColor: '#E8F7EE',
     padding: 12,
     borderRadius: 10,
     overflow: 'hidden',
   },
   spinner: { marginVertical: 8 },
-  footer: { color: '#738298', textAlign: 'center', marginTop: 12 },
+  footer: { color: palette.muted, textAlign: 'center', marginTop: 12 },
 });

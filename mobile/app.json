@@ -1,8 +1,14 @@
 {
   "expo": {
-    "name": "Trailers Driver",
+    "name": "Sallara Driver",
     "slug": "trailers-driver",
     "version": "0.1.0",
+    "icon": "./assets/sallara-app-icon.png",
+    "splash": {
+      "image": "./assets/sallara-wordmark.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F7F7F8"
+    },
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -12,8 +18,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Trailers Driver to access photos for proof of delivery.",
-          "cameraPermission": "Allow Trailers Driver to take proof-of-delivery photos.",
+          "photosPermission": "Allow Sallara Driver to access photos for proof of delivery.",
+          "cameraPermission": "Allow Sallara Driver to take proof-of-delivery photos.",
           "microphonePermission": false
         }
       ],
@@ -27,6 +33,10 @@
     },
     "android": {
       "package": "com.zelesto.trailersdriver",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/sallara-icon-foreground.png",
+        "backgroundColor": "#242A31"
+      },
       "predictiveBackGestureEnabled": false
     },
     "extra": {

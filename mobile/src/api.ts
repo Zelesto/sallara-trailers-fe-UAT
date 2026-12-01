@@ -16,6 +16,8 @@ export type Driver = {
   lastName?: string;
   first_name?: string;
   last_name?: string;
+  assignedVehicleId?: number;
+  assigned_vehicle_id?: number;
 };
 
 export type Trip = {
@@ -24,9 +26,13 @@ export type Trip = {
   status?: string;
   customerName?: string;
   originLocation?: string;
+  originCity?: string;
   destinationLocation?: string;
+  destinationCity?: string;
   loadNumber?: string;
   plannedStartDate?: string;
+  actualStartDate?: string;
+  createdAt?: string;
 };
 
 export type TimesheetEntry = {
@@ -34,6 +40,8 @@ export type TimesheetEntry = {
   entry_date?: string;
   clock_in_time?: string;
   clock_out_time?: string;
+  break_start_time?: string;
+  break_end_time?: string;
   total_hours?: number;
   status?: string;
 };
@@ -92,6 +100,20 @@ export type MoneyRequest = {
   status: string;
   requestedAt: string;
   decisionNotes?: string;
+};
+
+export type Incident = {
+  id: number;
+  tripId?: number;
+  driverId?: number;
+  vehicleId?: number;
+  vehicleRegistration?: string;
+  incidentType: string;
+  severity: string;
+  description: string;
+  location?: string;
+  requiresAssistance?: boolean;
+  reportedAt?: string;
 };
 
 type ApiOptions = RequestInit & { authenticated?: boolean; actionId?: string };
