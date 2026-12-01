@@ -224,10 +224,7 @@ export const driverService = {
   getAllDrivers: async (params = {}) => {
     try {
       const response = await api.get('/drivers', { params });
-      console.log('Driver Service Response:', response);
-      const result = normalizeDriverList(response);
-      console.log('Driver Service normalized result:', result);
-      return result;
+      return normalizeDriverList(response);
     } catch (error) {
       console.error('Error fetching drivers:', error);
       throw error;
@@ -237,9 +234,7 @@ export const driverService = {
   getDriverById: async (id) => {
     try {
       const response = await api.get(`/drivers/${id}`);
-      const camelCaseData = toCamelCase(unwrap(response));
-      console.log('🔍 Driver data after camelCase conversion:', camelCaseData);
-      return camelCaseData;
+      return toCamelCase(unwrap(response));
     } catch (error) {
       console.error(`Error fetching driver ${id}:`, error);
       throw error;
@@ -247,33 +242,15 @@ export const driverService = {
   },
 
   createDriver: async (driverData) => {
-    try {
-      console.log('🚗 Creating driver with data:', driverData);
-      const payload = toSnakeCase(driverData);
-      console.log('📤 Sending payload:', payload);
-
-      const response = await api.post('/drivers', payload);
-      console.log('✅ Driver created successfully:', response);
-      return toCamelCase(unwrap(response));
-    } catch (error) {
-      console.error('❌ Error creating driver:', error);
-      throw error;
-    }
+    const payload = toSnakeCase(driverData);
+    const response = await api.post('/drivers', payload);
+    return toCamelCase(unwrap(response));
   },
 
   updateDriver: async (id, driverData) => {
-    try {
-      console.log(`🔄 Updating driver ${id}:`, driverData);
-      const payload = toSnakeCase(driverData);
-      console.log('📤 Sending payload:', payload);
-
-      const response = await api.put(`/drivers/${id}`, payload);
-      console.log('✅ Driver updated successfully:', response);
-      return toCamelCase(unwrap(response));
-    } catch (error) {
-      console.error(`❌ Error updating driver ${id}:`, error);
-      throw error;
-    }
+    const payload = toSnakeCase(driverData);
+    const response = await api.put(`/drivers/${id}`, payload);
+    return toCamelCase(unwrap(response));
   },
 
   patchDriver: async (id, driverData) => {

@@ -196,7 +196,9 @@ const DriverForm = () => {
     if (!formData.licenseNumber.trim()) {
       errors.licenseNumber = 'License Number is required';
     }
-    if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+    if (!formData.email?.trim()) {
+      errors.email = 'Email is required for driver app access';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
       errors.email = 'Please enter a valid email address';
     }
 
@@ -275,8 +277,10 @@ const DriverForm = () => {
         navigate('/drivers');
       }, 1500);
     } catch (err) {
-      console.error('Error saving driver:', err);
-      setError(err.response?.data?.message || err.message || `Failed to ${isEditMode ? 'update' : 'create'} driver`);
+      const responseMessage = typeof err.response?.data === 'string'
+        ? err.response.data
+        : err.response?.data?.message;
+      setError(responseMessage || err.message || `Failed to ${isEditMode ? 'update' : 'create'} driver`);
     } finally {
       setSubmitting(false);
     }
@@ -440,11 +444,12 @@ const DriverForm = () => {
               <Grid item xs={12} md={6}>
                 <TextField
                   fullWidth
-                  label="Email Address"
+                  label="Email Address *"
                   name="email"
                   type="email"
                   value={formData.email}
                   onChange={handleChange}
+                  required
                   size="medium"
                   error={!!validationErrors.email}
                   helperText={validationErrors.email}
@@ -800,7 +805,7 @@ const DriverForm = () => {
                   <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
                     {isEditMode
                       ? 'Updating driver information will affect their account access.'
-                      : 'New driver will receive login credentials via email.'}
+                      : 'The driver can sign in with this email and password. Share the password securely; it is not emailed.'}
                   </Typography>
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
                     <Button

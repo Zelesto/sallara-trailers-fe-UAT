@@ -139,6 +139,12 @@ const processVehicles = (data) => {
   return data;
 };
 
+const getApiErrorMessage = (error, fallback) => {
+  const responseData = error.response?.data;
+  if (typeof responseData === 'string') return responseData;
+  return responseData?.message || responseData?.detail || error.message || fallback;
+};
+
 export const vehicleService = {
   // ====== VEHICLE CRUD ======
   
@@ -208,7 +214,7 @@ export const vehicleService = {
         }
       }
       
-      throw new Error(error.message || 'Failed to create vehicle');
+      throw new Error(getApiErrorMessage(error, 'Failed to create vehicle'));
     }
   },
 
@@ -229,7 +235,7 @@ export const vehicleService = {
         console.error('❌ Response status:', error.response.status);
         console.error('❌ Response data:', error.response.data);
       }
-      throw error;
+      throw new Error(getApiErrorMessage(error, 'Failed to update vehicle'));
     }
   },
 
