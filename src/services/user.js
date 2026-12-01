@@ -24,6 +24,19 @@ const userService = {
     }
   },
 
+  getAllRoles: async () => {
+    const response = await api.get("/roles");
+    const roles = Array.isArray(response)
+      ? response
+      : Array.isArray(response?.data)
+        ? response.data
+        : null;
+    if (!roles) {
+      throw new Error("Roles API returned an invalid response");
+    }
+    return roles;
+  },
+
   getUserById: async (id) => {
     try {
       const response = await api.get(`/users/${id}`);
@@ -37,24 +50,24 @@ const userService = {
 
   createUser: async (userData) => {
     try {
-      console.log("📤 Creating user:", userData);
+      console.log("📤 Creating user");
       const response = await api.post("/users", userData);
-      console.log("✅ User created:", response);
+      console.log("✅ User created");
       return response;
     } catch (error) {
-      console.error("❌ Error creating user:", error);
+      console.error("❌ Error creating user");
       throw error;
     }
   },
 
   updateUser: async (id, userData) => {
     try {
-      console.log(`📤 Updating user ${id}:`, userData);
+      console.log(`📤 Updating user ${id}`);
       const response = await api.put(`/users/${id}`, userData);
-      console.log("✅ User updated:", response);
+      console.log("✅ User updated");
       return response;
     } catch (error) {
-      console.error(`❌ Error updating user ${id}:`, error);
+      console.error(`❌ Error updating user ${id}`);
       throw error;
     }
   },

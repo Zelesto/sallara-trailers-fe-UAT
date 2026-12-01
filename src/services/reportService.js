@@ -261,6 +261,35 @@ export const reportService = {
       `inventory-item-${itemId}.pdf`,
       `inventory item report (${itemId})`
     ),
+
+  getMonthEndReport: async (params = {}) => {
+    const response = await api.get('/reports/month-end', { params });
+    return response?.data ?? response;
+  },
+
+  generateMonthEndPreview: async (params = {}) => {
+    const response = await api.get('/reports/month-end/preview', {
+      params,
+      headers: { Accept: 'text/html' },
+      responseType: 'text',
+    });
+    return response?.data ?? response;
+  },
+
+  downloadMonthEndExcel: async (params = {}) => {
+    const response = await api.get('/reports/month-end/excel', {
+      params,
+      responseType: 'blob',
+      headers: {
+        Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      },
+    });
+    const blob = response?.data instanceof Blob ? response.data : response;
+    if (!(blob instanceof Blob)) {
+      throw new Error('Report API returned an invalid Excel workbook');
+    }
+    return downloadBlob(blob, `month-end-${params.startDate}-to-${params.endDate}.xlsx`);
+  },
 };
 
 export default reportService;

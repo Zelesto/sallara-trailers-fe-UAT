@@ -271,10 +271,10 @@ const Login = () => {
               required
               fullWidth
               id="email"
-              label="Email Address"
+              label="Email or username"
               name="email"
-              type="email"
-              autoComplete="email"
+              type="text"
+              autoComplete="username"
               autoFocus
               value={credentials.email}
               onChange={handleChange}

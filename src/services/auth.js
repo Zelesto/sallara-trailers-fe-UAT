@@ -20,7 +20,7 @@ const authService = {
 
       return { token, user };
     } catch (error) {
-      console.error('Login error:', error);
+      console.error('Login request failed:', error.response?.status ?? error.message);
       throw error;
     }
   },
@@ -29,7 +29,7 @@ const authService = {
     try {
       await api.post('/auth/logout');
     } catch (error) {
-      console.error('Logout error:', error);
+      console.error('Logout request failed:', error.response?.status ?? error.message);
     } finally {
       // Clear all auth data
       authService.clearAuthData();
@@ -62,7 +62,7 @@ const authService = {
       }
       return user;
     } catch (error) {
-      console.error('Failed to get current user:', error);
+      console.error('Current-user request failed:', error.response?.status ?? error.message);
       
       // If 401, clear auth data and dispatch session expiry
       if (error.status === 401 || error.response?.status === 401) {
@@ -81,7 +81,7 @@ const authService = {
       const response = await api.post('/auth/register', userData);
       return response?.data ?? response;
     } catch (error) {
-      console.error('Registration error:', error);
+      console.error('Registration request failed:', error.response?.status ?? error.message);
       throw error.response?.data || error;
     }
   },
@@ -91,7 +91,7 @@ const authService = {
       const response = await api.put('/user/password', { oldPassword, newPassword });
       return response?.data ?? response;
     } catch (error) {
-      console.error('Password update error:', error);
+      console.error('Password update request failed:', error.response?.status ?? error.message);
       throw error.response?.data || error;
     }
   },
@@ -106,7 +106,7 @@ const authService = {
       }
       return updatedUser;
     } catch (error) {
-      console.error('Profile update error:', error);
+      console.error('Profile update request failed:', error.response?.status ?? error.message);
       throw error.response?.data || error;
     }
   },
@@ -116,7 +116,7 @@ const authService = {
       const response = await api.get('/user/profile');
       return response?.data ?? response;
     } catch (error) {
-      console.error('Get profile error:', error);
+      console.error('Profile request failed:', error.response?.status ?? error.message);
       throw error.response?.data || error;
     }
   },

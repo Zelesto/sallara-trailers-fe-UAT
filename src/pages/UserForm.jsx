@@ -53,14 +53,32 @@ const UserForm = ({ mode = 'create' }) => {
 
   const [formErrors, setFormErrors] = useState({});
 
-  // Available roles - you can fetch these from API
-  const [availableRoles, setAvailableRoles] = useState([
-    { id: 1, name: 'ADMIN' },
-    { id: 2, name: 'SUPER_ADMIN' },
-    { id: 3, name: 'DISPATCHER' },
-    { id: 4, name: 'DRIVER' },
-    { id: 5, name: 'WAREHOUSE' },
-  ]);
+  const [availableRoles, setAvailableRoles] = useState([]);
+  const [fetchingRoles, setFetchingRoles] = useState(true);
+  const [rolesError, setRolesError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+
+    const fetchRoles = async () => {
+      try {
+        const roles = await userService.getAllRoles();
+        if (active) {
+          setAvailableRoles(roles);
+          if (roles.length === 0) setRolesError('No roles are configured for user access.');
+        }
+      } catch {
+        if (active) setRolesError('Failed to load available roles. Refresh and try again.');
+      } finally {
+        if (active) setFetchingRoles(false);
+      }
+    };
+
+    fetchRoles();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Fetch user data if in edit mode
   useEffect(() => {
@@ -90,8 +108,8 @@ const UserForm = ({ mode = 'create' }) => {
           confirmPassword: '',
           enabled: userData.enabled !== undefined ? userData.enabled : true,
           roleIds: userData.roles?.map(role => 
-            typeof role === 'string' ? role : role.id || role.roleId
-          ).filter(Boolean) || [],
+            Number(typeof role === 'string' ? role : role.id || role.roleId)
+          ).filter(Number.isInteger) || [],
         });
       }
     } catch (err) {
@@ -194,15 +212,11 @@ const UserForm = ({ mode = 'create' }) => {
         userData.password = formData.password;
       }
 
-      console.log(`📤 ${isEditMode ? 'Updating' : 'Creating'} user:`, userData);
-
       let response;
       if (isEditMode) {
         response = await userService.updateUser(id, userData);
-        console.log('✅ User updated:', response);
       } else {
         response = await userService.createUser(userData);
-        console.log('✅ User created:', response);
       }
 
       setSuccess(true);
@@ -213,8 +227,6 @@ const UserForm = ({ mode = 'create' }) => {
       }, 2000);
 
     } catch (err) {
-      console.error(`❌ Error ${isEditMode ? 'updating' : 'creating'} user:`, err);
-
       // Handle specific error messages
       if (err.response?.data?.message) {
         setError(err.response.data.message);
@@ -398,14 +410,20 @@ const UserForm = ({ mode = 'create' }) => {
                       })}
                     </Box>
                   )}
-                  disabled={loading}
+                  disabled={loading || fetchingRoles || Boolean(rolesError)}
                 >
-                  {availableRoles.map((role) => (
+                  {fetchingRoles && <MenuItem disabled>Loading roles...</MenuItem>}
+                  {!fetchingRoles && !rolesError && availableRoles.map((role) => (
                     <MenuItem key={role.id} value={role.id}>
                       {role.name}
                     </MenuItem>
                   ))}
                 </Select>
+                {rolesError && (
+                  <Typography color="error" variant="caption" sx={{ mt: 1 }}>
+                    {rolesError}
+                  </Typography>
+                )}
                 {formErrors.roleIds && (
                   <Typography color="error" variant="caption" sx={{ mt: 1 }}>
                     {formErrors.roleIds}
