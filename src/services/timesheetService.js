@@ -85,11 +85,11 @@ export const timesheetService = {
         latitude: punchData.latitude || null,
         longitude: punchData.longitude || null,
       });
-      
       console.log('📤 Punch payload:', payload);
       const response = await api.post('/timesheet/punch', payload);
       console.log('✅ Punch response:', response);
-      return toCamelCase(response);
+      const data = response?.data === undefined ? response : response.data;
+      return toCamelCase(data);
     } catch (error) {
       console.error('❌ Error processing punch:', error);
       if (error.response?.data) {
@@ -137,8 +137,8 @@ export const timesheetService = {
       
       console.log(`📤 Fetching active punch for driver: ${id}`);
       const response = await api.get(`/timesheet/driver/${id}/active`);
-      const data = response?.data || response;
-      return toCamelCase(data);
+      const data = response?.data === undefined ? response : response.data;
+      return data == null ? null : toCamelCase(data);
     } catch (error) {
       console.error('❌ Error fetching active punch:', error);
       throw error;

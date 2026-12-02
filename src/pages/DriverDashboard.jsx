@@ -2683,12 +2683,11 @@ const DriverDashboard = () => {
       setTimesheetData(entries || []);
       
       const activeEntry = await timesheetService.getActivePunch(idNum);
-      if (activeEntry) {
-        setPunchStatus(activeEntry.punchStatus || 'CLOCKED_OUT');
-      }
+      setPunchStatus(activeEntry?.punchStatus || 'CLOCKED_OUT');
     } catch (err) {
       console.error('Error fetching timesheet data:', err);
       setTimesheetData([]);
+      setPunchStatus('STATUS_UNAVAILABLE');
       setError('Unable to load timesheet records. Please try again.');
     }
   };
@@ -2917,8 +2916,7 @@ const DriverDashboard = () => {
 
   const handleApproveLeave = async (leaveId) => {
     try {
-      const approverId = 1;
-      await leaveService.approveLeave(leaveId, approverId);
+      await leaveService.approveLeave(leaveId);
       await fetchLeaveData(id);
       setOpenApproveDialog(false);
       setSuccessMessage('Leave request approved successfully');

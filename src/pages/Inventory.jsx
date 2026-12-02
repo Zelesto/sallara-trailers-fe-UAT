@@ -439,11 +439,11 @@ const Inventory = () => {
     returnByDate: '', isHeld: false, holdCode: '', holdDate: '', holdReason: '', heldBy: '',
   });
   const [formErrors, setFormErrors] = useState({});
-  const [issueFormData, setIssueFormData] = useState({ itemId: '', vehicleId: '', driverId: '', tripId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
-  const [driverIssueFormData, setDriverIssueFormData] = useState({ driverId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
+  const [issueFormData, setIssueFormData] = useState({ itemId: '', locationId: '', vehicleId: '', driverId: '', tripId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
+  const [driverIssueFormData, setDriverIssueFormData] = useState({ driverId: '', locationId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
   const [returnFormData, setReturnFormData] = useState({ quantity: 1, condition: 'DAMAGED', notes: '' });
   const [swapFormData, setSwapFormData] = useState({ oldItemId: '', newItemId: '', newQuantity: 1, returnQuantity: 1, damagedCondition: 'DAMAGED', damageNotes: '', issueType: 'vehicle' });
-  const [movementFormData, setMovementFormData] = useState({ itemId: '', quantity: 0, operation: 'ADD', movementType: 'IN', reason: '', notes: '', referenceNumber: '', referenceType: 'PURCHASE_ORDER', requiresApproval: false, approvalStatus: 'APPROVED', performedBy: 'SYSTEM', tripId: null, fuelSlipId: null, approvedBy: null, approvedAt: null });
+  const [movementFormData, setMovementFormData] = useState({ itemId: '', locationId: '', quantity: 0, operation: 'ADD', movementType: 'IN', reason: '', notes: '', referenceNumber: '', referenceType: 'PURCHASE_ORDER', requiresApproval: false, approvalStatus: 'APPROVED', performedBy: 'SYSTEM', tripId: null, fuelSlipId: null, approvedBy: null, approvedAt: null });
 
   useEffect(() => { loadData(); /* eslint-disable-next-line */ }, []);
 
@@ -728,12 +728,12 @@ setLoadingDrivers(false);
   // ============================================================
   const openVehicleIssueDialog = (item = null) => {
     setError(null); setSelectedItem(item);
-    setIssueFormData({ itemId: item?.id || '', vehicleId: '', driverId: '', tripId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
+    setIssueFormData({ itemId: item?.id || '', locationId: item?.locationId || '', vehicleId: '', driverId: '', tripId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
     setShowIssueDialog(true);
   };
   const openDriverIssueDialog = (item = null) => {
     setError(null); setSelectedItem(item);
-    setDriverIssueFormData({ driverId: '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
+    setDriverIssueFormData({ driverId: '', locationId: item?.locationId || '', quantity: 1, condition: 'NEW', notes: '', issueDate: toDTLocal() });
     setShowDriverIssueDialog(true);
   };
   const handleIssueItem = (item) => openVehicleIssueDialog(item);
@@ -763,7 +763,7 @@ setLoadingDrivers(false);
         vehicleId: Number(issueFormData.vehicleId), driverId: Number(issueFormData.driverId),
         tripId: issueFormData.tripId ? parseInt(issueFormData.tripId, 10) : null,
         issueDate: iso,
-        items: [{ itemId: Number(c.item.id), quantity: c.qty, condition: issueFormData.condition, notes: issueFormData.notes || '' }],
+        items: [{ itemId: Number(c.item.id), locationId: issueFormData.locationId ? Number(issueFormData.locationId) : null, quantity: c.qty, condition: issueFormData.condition, notes: issueFormData.notes || '' }],
       });
       showSuccess(`Issued ${c.qty} × ${c.item.name} to vehicle`);
       setShowIssueDialog(false); await reload();
@@ -784,7 +784,7 @@ setLoadingDrivers(false);
       await vehicleIssueService.createDriverIssue({
         driverId: Number(driverIssueFormData.driverId),
         issueDate: iso,
-        items: [{ itemId: Number(c.item.id), quantity: c.qty, condition: driverIssueFormData.condition, notes: driverIssueFormData.notes || '' }],
+        items: [{ itemId: Number(c.item.id), locationId: driverIssueFormData.locationId ? Number(driverIssueFormData.locationId) : null, quantity: c.qty, condition: driverIssueFormData.condition, notes: driverIssueFormData.notes || '' }],
       });
       showSuccess(`Issued ${c.qty} × ${c.item.name} to driver`);
       setShowDriverIssueDialog(false); await reload();
@@ -977,7 +977,7 @@ setLoadingDrivers(false);
     const first = (issue?.items || []).find(l => outstandingQty(l) > 0) || issue?.items?.[0];
     if (!first) { setError('No items'); return; }
     setSelectedIssue({ ...issue, _type: type }); setSelectedIssueItem(first);
-    setSwapFormData({ oldItemId: first.itemId || '', newItemId: '', newQuantity: 1, returnQuantity: Math.max(1, outstandingQty(first)), damagedCondition: 'DAMAGED', damageNotes: '', issueType: type });
+    setSwapFormData({ oldItemId: first.itemId || '', newItemId: '', locationId: '', newQuantity: 1, returnQuantity: Math.max(1, outstandingQty(first)), damagedCondition: 'DAMAGED', damageNotes: '', issueType: type });
     setShowSwapDialog(true);
   };
 
@@ -991,6 +991,7 @@ setLoadingDrivers(false);
     try {
       const p = {
         oldItemId: Number(swapFormData.oldItemId), newItemId: Number(newItem.id),
+        locationId: swapFormData.locationId ? Number(swapFormData.locationId) : null,
         newQuantity: nq, returnQuantity: rq,
         damagedCondition: swapFormData.damagedCondition,
         damageNotes: swapFormData.damageNotes, condition: swapFormData.damagedCondition,
@@ -1008,7 +1009,7 @@ setLoadingDrivers(false);
   const handleMovement = (item) => {
     setSelectedItem(item);
     setMovementFormData({
-      itemId: item.id, quantity: 1, operation: 'ADD', movementType: 'IN',
+      itemId: item.id, locationId: item.locationId || '', quantity: 1, operation: 'ADD', movementType: 'IN',
       reason: '', notes: '', referenceNumber: `MOV-${Date.now()}`,
       referenceType: 'PURCHASE_ORDER', requiresApproval: false, approvalStatus: 'APPROVED',
       performedBy: 'SYSTEM', tripId: null, fuelSlipId: null, approvedBy: null, approvedAt: null,
@@ -1034,7 +1035,7 @@ setLoadingDrivers(false);
     setSubmitting(true);
     try {
       await inventoryMovementService.recordMovement({
-        itemId: Number(item.id), quantity: qty,
+        itemId: Number(item.id), locationId: movementFormData.locationId ? Number(movementFormData.locationId) : null, quantity: qty,
         movementType: op.movementType,
         reason: movementFormData.reason.trim(),
         notes: movementFormData.notes || '',
@@ -1599,12 +1600,14 @@ setLoadingDrivers(false);
                 <TableHead><TableRow>
                   <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600 }}>Item</TableCell>
                   <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600 }}>Qty</TableCell>
+                  <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600 }}>Location</TableCell>
                   <TableCell sx={{ fontSize: '0.65rem', fontWeight: 600 }}>Condition</TableCell>
                 </TableRow></TableHead>
                 <TableBody>{selectedIssue.items?.map((it, i) => (
                   <TableRow key={i}>
                     <TableCell sx={{ fontSize: '0.75rem' }}>{it.itemName || inventoryItems.find(x => x.id === it.itemId)?.name || 'Item details unavailable'}</TableCell>
                     <TableCell sx={{ fontSize: '0.75rem' }}>{it.quantityIssued ?? it.quantity ?? 0}</TableCell>
+                    <TableCell sx={{ fontSize: '0.75rem' }}>{locations.find(location => Number(location.id) === Number(it.locationId))?.name || 'Unassigned'}</TableCell>
                     <TableCell sx={{ fontSize: '0.75rem' }}>{it.condition || '-'}</TableCell>
                   </TableRow>
                 ))}</TableBody>
@@ -1620,11 +1623,16 @@ setLoadingDrivers(false);
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               <FormControl fullWidth size="small"><InputLabel>Item</InputLabel>
-                <Select value={selectedItem?.id || issueFormData.itemId || ''} onChange={e => { const it = inventoryItems.find(i => i.id === e.target.value); setSelectedItem(it); setIssueFormData(p => ({ ...p, itemId: e.target.value, quantity: 1 })); }} label="Item">
+                <Select value={selectedItem?.id || issueFormData.itemId || ''} onChange={e => { const it = inventoryItems.find(i => Number(i.id) === Number(e.target.value)); setSelectedItem(it); setIssueFormData(p => ({ ...p, itemId: e.target.value, locationId: it?.locationId || '', quantity: 1 })); }} label="Item">
                   {inventoryItems.filter(i => isIssuable(i, 'vehicle')).map(i => <MenuItem key={i.id} value={i.id} disabled={i.quantity <= 0}>{i.name} ({i.quantity})</MenuItem>)}
                 </Select>
               </FormControl>
               {selectedItem && (<>
+                <FormControl fullWidth size="small"><InputLabel>Issue from location</InputLabel>
+                  <Select value={issueFormData.locationId} onChange={e => setIssueFormData(p => ({ ...p, locationId: e.target.value }))} label="Issue from location">
+                    {locations.map(location => <MenuItem key={location.id} value={location.id}>{location.name}</MenuItem>)}
+                  </Select>
+                </FormControl>
                 <TextField label="Issue Date & Time" type="datetime-local" value={issueFormData.issueDate} onChange={e => setIssueFormData(p => ({ ...p, issueDate: e.target.value }))} fullWidth size="small" InputLabelProps={{ shrink: true }} />
                 <FormControl fullWidth size="small"><InputLabel>Vehicle</InputLabel>
                   <Select value={issueFormData.vehicleId} onChange={e => setIssueFormData(p => ({ ...p, vehicleId: e.target.value }))} label="Vehicle">
@@ -1652,11 +1660,16 @@ setLoadingDrivers(false);
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               <FormControl fullWidth size="small"><InputLabel>Item</InputLabel>
-                <Select value={selectedItem?.id || ''} onChange={e => { const it = inventoryItems.find(i => i.id === e.target.value); setSelectedItem(it); setDriverIssueFormData(p => ({ ...p, quantity: 1 })); }} label="Item">
+                <Select value={selectedItem?.id || ''} onChange={e => { const it = inventoryItems.find(i => Number(i.id) === Number(e.target.value)); setSelectedItem(it); setDriverIssueFormData(p => ({ ...p, locationId: it?.locationId || '', quantity: 1 })); }} label="Item">
                   {inventoryItems.filter(i => isIssuable(i, 'driver')).map(i => <MenuItem key={i.id} value={i.id} disabled={i.quantity <= 0}>{i.name} ({i.quantity})</MenuItem>)}
                 </Select>
               </FormControl>
               {selectedItem && (<>
+                <FormControl fullWidth size="small"><InputLabel>Issue from location</InputLabel>
+                  <Select value={driverIssueFormData.locationId} onChange={e => setDriverIssueFormData(p => ({ ...p, locationId: e.target.value }))} label="Issue from location">
+                    {locations.map(location => <MenuItem key={location.id} value={location.id}>{location.name}</MenuItem>)}
+                  </Select>
+                </FormControl>
                 <TextField label="Issue Date & Time" type="datetime-local" value={driverIssueFormData.issueDate} onChange={e => setDriverIssueFormData(p => ({ ...p, issueDate: e.target.value }))} fullWidth size="small" InputLabelProps={{ shrink: true }} />
                 <FormControl fullWidth size="small"><InputLabel>Driver</InputLabel>
                   <Select value={driverIssueFormData.driverId} onChange={e => setDriverIssueFormData(p => ({ ...p, driverId: e.target.value }))} label="Driver">
@@ -1775,10 +1788,15 @@ setLoadingDrivers(false);
           <DialogContent>
             <Stack spacing={2} sx={{ mt: 1 }}>
               <FormControl fullWidth size="small"><InputLabel>Replacement</InputLabel>
-                <Select value={swapFormData.newItemId} onChange={e => setSwapFormData(p => ({ ...p, newItemId: e.target.value }))} label="Replacement">
+                <Select value={swapFormData.newItemId} onChange={e => { const item = inventoryItems.find(i => Number(i.id) === Number(e.target.value)); setSwapFormData(p => ({ ...p, newItemId: e.target.value, locationId: item?.locationId || '' })); }} label="Replacement">
                   {inventoryItems.filter(i => i.id !== Number(selectedIssueItem?.itemId) && isIssuable(i, swapFormData.issueType)).map(i => (
                     <MenuItem key={i.id} value={i.id} disabled={i.quantity <= 0}>{i.name} ({i.quantity})</MenuItem>
                   ))}
+                </Select>
+              </FormControl>
+              <FormControl fullWidth size="small"><InputLabel>Issue from location</InputLabel>
+                <Select value={swapFormData.locationId} onChange={e => setSwapFormData(p => ({ ...p, locationId: e.target.value }))} label="Issue from location">
+                  {locations.map(location => <MenuItem key={location.id} value={location.id}>{location.name}</MenuItem>)}
                 </Select>
               </FormControl>
               <Grid container spacing={2}>
@@ -1802,6 +1820,11 @@ setLoadingDrivers(false);
               </Alert>
             )}
             <Stack spacing={2}>
+              <FormControl fullWidth size="small"><InputLabel>Location</InputLabel>
+                <Select value={movementFormData.locationId} onChange={e => setMovementFormData(p => ({ ...p, locationId: e.target.value }))} label="Location">
+                  {locations.map(location => <MenuItem key={location.id} value={location.id}>{location.name}</MenuItem>)}
+                </Select>
+              </FormControl>
               <FormControl fullWidth size="small"><InputLabel>Operation</InputLabel>
                 <Select value={movementFormData.operation} onChange={e => {
                   const op = e.target.value;

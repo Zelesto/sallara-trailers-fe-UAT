@@ -516,8 +516,10 @@ export default function App() {
   async function punch(punchType: 'CLOCK_IN' | 'CLOCK_OUT' | 'BREAK_START' | 'BREAK_END') {
     if (!driver) return;
     await runAction(async () => {
-      const result = await submitQueuedAction('/driver/mobile/punch', {
+      const result = await submitQueuedAction('/timesheet/punch', {
+        driver_id: driver.id,
         punch_type: punchType,
+        location: 'Driver App',
         occurred_at: formatLocalDateTime(new Date()),
       });
       await refreshDriverData();
@@ -645,6 +647,10 @@ export default function App() {
   }
 
   async function submitLeaveRequest() {
+    if (!driver) {
+      setMessage({ text: 'Your driver profile is not available. Sign in again.', error: true });
+      return;
+    }
     if (!leaveTypeId || !leaveStartDate || !leaveEndDate || !leaveReason.trim()) {
       setMessage({ text: 'Choose a leave type, dates, and enter a reason.', error: true });
       return;
@@ -658,7 +664,8 @@ export default function App() {
       return;
     }
     await runAction(async () => {
-      const result = await submitQueuedAction('/driver/mobile/leave/requests', {
+      const result = await submitQueuedAction('/leave/request', {
+          driver_id: driver.id,
           leave_type_id: leaveTypeId,
           start_date: leaveStartDate,
           end_date: leaveEndDate,
@@ -831,8 +838,8 @@ export default function App() {
         <Text style={styles.subtitle}>Use your Sallara driver account to continue.</Text>
         <TextInput
           autoCapitalize="none"
-          keyboardType="email-address"
-          placeholder="Email"
+          keyboardType="default"
+          placeholder="Email, phone, or ID number"
           placeholderTextColor={palette.muted}
           style={styles.input}
           value={email}
@@ -960,24 +967,35 @@ export default function App() {
         {screen === 'clock' && (
           <View style={styles.clockCard}>
             <Text style={styles.eyebrow}>TODAY'S SHIFT</Text>
-            <Text style={styles.status}>{onBreak ? 'ON BREAK' : clockedIn ? 'CLOCKED IN' : 'CLOCKED OUT'}</Text>
+            <Text style={styles.status}>
+              {queuedActions.some((action) => action.path === '/timesheet/punch')
+                ? 'PUNCH PENDING SYNC'
+                : offline
+                  ? 'STATUS UNVERIFIED'
+                  : onBreak
+                    ? 'ON BREAK'
+                    : clockedIn
+                      ? 'CLOCKED IN'
+                      : 'CLOCKED OUT'}
+            </Text>
             <View style={styles.buttonRow}>
               <Button
                 label={clockedIn ? 'Clock out' : 'Clock in'}
                 icon={clockedIn ? 'log-out-outline' : 'log-in-outline'}
                 onPress={() => punch(clockedIn ? 'CLOCK_OUT' : 'CLOCK_IN')}
-                disabled={loading || hasQueuedAction('/driver/mobile/punch')}
+                disabled={loading || hasQueuedAction('/timesheet/punch')}
                 fill
               />
               <Button
                 label={onBreak ? 'End break' : 'Start break'}
                 icon={onBreak ? 'play-outline' : 'cafe-outline'}
                 onPress={() => punch(onBreak ? 'BREAK_END' : 'BREAK_START')}
-                disabled={loading || !clockedIn || hasQueuedAction('/driver/mobile/punch')}
+                disabled={loading || !clockedIn || hasQueuedAction('/timesheet/punch')}
                 secondary
                 fill
               />
             </View>
+            {offline && <Text style={styles.muted}>Server status is unverified while offline; queued punches sync when connected.</Text>}
             {!clockedIn && <Text style={styles.muted}>Clock in before starting a break.</Text>}
           </View>
         )}

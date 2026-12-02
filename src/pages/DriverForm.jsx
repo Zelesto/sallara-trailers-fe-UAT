@@ -116,6 +116,7 @@ const DriverForm = () => {
     lastName: '',
     email: '',
     phoneNumber: '',
+    nationalIdNumber: '',
     licenseNumber: '',
     licenseExpiry: '',
     licenseType: '',
@@ -147,6 +148,7 @@ const DriverForm = () => {
         lastName: driver.lastName || '',
         email: driver.email || '',
         phoneNumber: driver.phoneNumber || '',
+        nationalIdNumber: '',
         licenseNumber: driver.licenseNumber || '',
         licenseExpiry: driver.licenseExpiry || '',
         licenseType: driver.licenseType || '',
@@ -232,6 +234,7 @@ const DriverForm = () => {
         lastName: formData.lastName.trim(),
         email: formData.email?.trim() || null,
         phoneNumber: formData.phoneNumber?.trim() || null,
+        nationalIdNumber: formData.nationalIdNumber?.trim() || null,
         licenseNumber: formData.licenseNumber.trim(),
         licenseExpiry: formData.licenseExpiry || null,
         licenseType: formData.licenseType?.trim() || null,
@@ -411,6 +414,21 @@ const DriverForm = () => {
                   size="medium"
                   error={!!validationErrors.firstName}
                   helperText={validationErrors.firstName}
+                  sx={{
+                    '& .MuiInputLabel-root': { fontSize: '0.8rem' },
+                    '& .MuiInputBase-root': { fontSize: '0.85rem' },
+                  }}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  label="National ID Number"
+                  name="nationalIdNumber"
+                  value={formData.nationalIdNumber}
+                  onChange={handleChange}
+                  helperText={isEditMode ? 'Leave blank to keep the current ID number.' : 'Optional; drivers can use it to sign in.'}
+                  size="medium"
                   sx={{
                     '& .MuiInputLabel-root': { fontSize: '0.8rem' },
                     '& .MuiInputBase-root': { fontSize: '0.85rem' },

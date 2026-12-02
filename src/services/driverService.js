@@ -456,11 +456,9 @@ export const driverService = {
     }
   },
 
-  approveLeave: async (leaveId, approverId) => {
+  approveLeave: async (leaveId) => {
     try {
-      const response = await api.put(`/leave/${leaveId}/approve`, null, {
-        params: { approverId },
-      });
+      const response = await api.put(`/leave/${leaveId}/approve`);
       return toCamelCase(unwrap(response));
     } catch (error) {
       console.error('Error approving leave:', error);

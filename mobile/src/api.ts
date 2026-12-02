@@ -148,7 +148,10 @@ export async function api<T = unknown>(
   const headers = new Headers(options.headers);
   const method = options.method?.toUpperCase() ?? 'GET';
   const hasIdempotentDriverAction =
-    path.startsWith('/driver/mobile/') || path === '/pods/scan';
+    path.startsWith('/driver/mobile/')
+    || path === '/timesheet/punch'
+    || path === '/leave/request'
+    || path === '/pods/scan';
   if (hasIdempotentDriverAction && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
     headers.set('X-Client-Action-Id', actionId ?? createActionId());
   }

@@ -13,6 +13,7 @@ import PrivateRoute from "./components/Layout/PrivateRoute";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { EnumProvider } from "./contexts/EnumContext"; // ← ADD THIS
 import api from "./services/api";
+import "./styles/dialogs.css";
 
 /* -------------------------------------------------------------------------- */
 /* Lazy-loaded Pages (code splitting)                                          */
@@ -83,6 +84,7 @@ const MovementHistory = lazy(() => import("./pages/MovementHistory"));
 const Reports = lazy(() => import("./pages/Reports"));
 const RatesPage = lazy(() => import("./pages/RatesPage"));
 const WorkOrdersPage = lazy(() => import("./pages/WorkOrdersPage"));
+const ApprovalInbox = lazy(() => import("./pages/ApprovalInbox"));
 
 /* -------------------------------------------------------------------------- */
 /* Loading Fallback                                                            */
@@ -255,6 +257,39 @@ const theme = createTheme({
         },
       },
     },
+    MuiDialog: {
+      styleOverrides: {
+        paper: {
+          borderRadius: 16,
+          border: '1px solid rgba(15, 23, 42, 0.08)',
+          boxShadow: '0 20px 60px rgba(15, 23, 42, 0.18)',
+          overflow: 'hidden',
+        },
+      },
+    },
+    MuiDialogTitle: {
+      styleOverrides: {
+        root: {
+          padding: '20px 24px 12px',
+          fontWeight: 700,
+        },
+      },
+    },
+    MuiDialogContent: {
+      styleOverrides: {
+        root: {
+          padding: '16px 24px 20px',
+        },
+      },
+    },
+    MuiDialogActions: {
+      styleOverrides: {
+        root: {
+          padding: '12px 24px 20px',
+          gap: 8,
+        },
+      },
+    },
   },
 });
 
@@ -349,6 +384,7 @@ function App() {
 
                       {/* Settings */}
                       <Route path="settings" element={<SettingsPage />} />
+                      <Route path="approvals" element={<ApprovalInbox />} />
 
                       {/* Users */}
                       <Route path="users" element={<UserList />} />

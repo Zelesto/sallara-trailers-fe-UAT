@@ -46,6 +46,7 @@ const MOVEMENT_TYPES = [
   { value: 'IN', label: 'Stock In', color: 'success' },
   { value: 'OUT', label: 'Stock Out', color: 'error' },
   { value: 'ADJUSTMENT', label: 'Adjustment', color: 'warning' },
+  { value: 'TRANSFER', label: 'Location Transfer', color: 'info' },
 ];
 
 const REFERENCE_TYPES = [
@@ -74,6 +75,9 @@ const StockMovementForm = () => {
     itemId: '',
     quantity: '',
     movementType: 'IN',
+    locationId: '',
+    sourceLocationId: '',
+    destinationLocationId: '',
     reason: '',
     notes: '',
     referenceNumber: '',
@@ -89,8 +93,9 @@ const StockMovementForm = () => {
   // Auto-generate reference number
   useEffect(() => {
     if (!formData.referenceNumber && formData.movementType) {
-      const prefix = formData.movementType === 'IN' ? 'IN' : 
-                     formData.movementType === 'OUT' ? 'OUT' : 'ADJ';
+      const prefix = formData.movementType === 'IN' ? 'IN' :
+                     formData.movementType === 'OUT' ? 'OUT' :
+                     formData.movementType === 'TRANSFER' ? 'TRF' : 'ADJ';
       const timestamp = new Date().getTime().toString().slice(-8);
       setFormData(prev => ({
         ...prev,
@@ -130,6 +135,9 @@ const StockMovementForm = () => {
         itemId: movement.itemId || '',
         quantity: movement.quantity || '',
         movementType: movement.movementType || 'IN',
+        locationId: movement.locationId || '',
+        sourceLocationId: movement.sourceLocationId || '',
+        destinationLocationId: movement.destinationLocationId || '',
         reason: movement.reason || '',
         notes: movement.notes || '',
         referenceNumber: movement.referenceNumber || '',
@@ -149,7 +157,14 @@ const StockMovementForm = () => {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    setFormData(prev => {
+      const updated = { ...prev, [name]: value };
+      if (name === 'itemId') {
+        const selected = items.find(item => item.id === parseInt(value, 10));
+        updated.locationId = selected?.locationId || '';
+      }
+      return updated;
+    });
     if (formErrors[name]) {
       setFormErrors(prev => ({ ...prev, [name]: '' }));
     }
@@ -167,6 +182,16 @@ const StockMovementForm = () => {
     }
     if (!formData.movementType) errors.movementType = 'Please select movement type';
     if (!formData.reason) errors.reason = 'Please provide a reason';
+    if (formData.movementType === 'TRANSFER') {
+      if (!formData.sourceLocationId) errors.sourceLocationId = 'Select the source location';
+      if (!formData.destinationLocationId) errors.destinationLocationId = 'Select the destination location';
+      if (formData.sourceLocationId && formData.sourceLocationId === formData.destinationLocationId) {
+        errors.destinationLocationId = 'Choose a different destination location';
+      }
+      if (formData.quantity && !Number.isInteger(Number(formData.quantity))) {
+        errors.quantity = 'Transfer quantity must be a whole number';
+      }
+    }
     
     // Invoice reference required for Stock In
     if (formData.movementType === 'IN' && !formData.referenceNumber) {
@@ -187,7 +212,8 @@ const StockMovementForm = () => {
     }
 
     // Show confirmation dialog for movements requiring approval
-    if (formData.requiresApproval || formData.movementType === 'OUT' || formData.movementType === 'ADJUSTMENT') {
+    if (formData.movementType !== 'TRANSFER' &&
+        (formData.requiresApproval || formData.movementType === 'OUT' || formData.movementType === 'ADJUSTMENT')) {
       setShowConfirmDialog(true);
       return;
     }
@@ -204,13 +230,22 @@ const StockMovementForm = () => {
     try {
       const payload = {
         ...formData,
-        quantity: parseFloat(formData.quantity),
+        quantity: formData.movementType === 'TRANSFER'
+          ? parseInt(formData.quantity, 10)
+          : parseFloat(formData.quantity),
         performedBy: formData.performedBy || 'System',
         requiresApproval: formData.requiresApproval || 
                           formData.movementType === 'OUT' || 
                           formData.movementType === 'ADJUSTMENT',
         approvalStatus: 'PENDING',
       };
+
+      if (formData.movementType === 'TRANSFER') {
+        await inventoryMovementService.transferStock(payload);
+        setSuccess('Stock transferred successfully.');
+        setTimeout(() => navigate('/inventory/movements'), 1500);
+        return;
+      }
 
       // If approved now, set approval details
       if (approved) {
@@ -383,6 +418,60 @@ const StockMovementForm = () => {
               />
             </Grid>
 
+            {formData.movementType === 'TRANSFER' ? (
+              <>
+                <Grid item xs={12} md={6}>
+                  <FormControl fullWidth size="small" error={!!formErrors.sourceLocationId}>
+                    <InputLabel>From location *</InputLabel>
+                    <Select
+                      name="sourceLocationId"
+                      value={formData.sourceLocationId}
+                      label="From location *"
+                      onChange={handleChange}
+                    >
+                      {locations.map(location => (
+                        <MenuItem key={location.id} value={location.id}>{location.name}</MenuItem>
+                      ))}
+                    </Select>
+                    {formErrors.sourceLocationId && <FormHelperText>{formErrors.sourceLocationId}</FormHelperText>}
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} md={6}>
+                  <FormControl fullWidth size="small" error={!!formErrors.destinationLocationId}>
+                    <InputLabel>To location *</InputLabel>
+                    <Select
+                      name="destinationLocationId"
+                      value={formData.destinationLocationId}
+                      label="To location *"
+                      onChange={handleChange}
+                    >
+                      {locations.map(location => (
+                        <MenuItem key={location.id} value={location.id}>{location.name}</MenuItem>
+                      ))}
+                    </Select>
+                    {formErrors.destinationLocationId && <FormHelperText>{formErrors.destinationLocationId}</FormHelperText>}
+                  </FormControl>
+                </Grid>
+              </>
+            ) : (
+              <Grid item xs={12} md={6}>
+                <FormControl fullWidth size="small">
+                  <InputLabel>Stock location</InputLabel>
+                  <Select
+                    name="locationId"
+                    value={formData.locationId}
+                    label="Stock location"
+                    onChange={handleChange}
+                  >
+                    <MenuItem value="">Use item's default location</MenuItem>
+                    {locations.map(location => (
+                      <MenuItem key={location.id} value={location.id}>{location.name}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Grid>
+            )}
+
             {/* Reference Type */}
             <Grid item xs={12} md={6}>
               <FormControl fullWidth size="small">
@@ -457,7 +546,7 @@ const StockMovementForm = () => {
             </Grid>
 
             {/* Approval Requirements */}
-            <Grid item xs={12}>
+            {formData.movementType !== 'TRANSFER' && <Grid item xs={12}>
               <Divider sx={{ my: 1 }} />
               <Box sx={{ bgcolor: '#f8f9fa', p: 2, borderRadius: 1 }}>
                 <Stack direction="row" alignItems="center" justifyContent="space-between">
@@ -505,7 +594,7 @@ const StockMovementForm = () => {
                   </Typography>
                 )}
               </Box>
-            </Grid>
+            </Grid>}
 
             {/* Submit Buttons */}
             <Grid item xs={12}>

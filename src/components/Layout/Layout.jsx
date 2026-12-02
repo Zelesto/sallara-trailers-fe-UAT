@@ -68,6 +68,7 @@ import {
 } from '@mui/icons-material';
 import { useAuth } from '../../contexts/AuthContext';
 import { inventoryMovementService } from '../../services/inventoryMovementService';
+import notificationService from '../../services/notificationService';
 
 // Import your logo images
 import fullLogoImage from '../assets/img/PGSALogo.png';
@@ -335,16 +336,32 @@ const MainLayout = () => {
   
   // Fetch pending approvals
   const fetchPendingApprovals = async () => {
-    try {
-      const data = await inventoryMovementService.getPendingApprovals();
-      const pendingList = Array.isArray(data) ? data : (data?.content || []);
-      setPendingApprovalItems(pendingList);
-      setPendingApprovals(pendingList.length);
-    } catch (error) {
-      console.error('Error fetching pending approvals:', error);
-      setPendingApprovals(0);
-      setPendingApprovalItems([]);
+    const [inventoryResult, notificationsResult, unreadResult] = await Promise.allSettled([
+      inventoryMovementService.getPendingApprovals(),
+      notificationService.list(),
+      notificationService.getUnreadCount(),
+    ]);
+
+    const movements = inventoryResult.status === 'fulfilled'
+      ? (Array.isArray(inventoryResult.value) ? inventoryResult.value : (inventoryResult.value?.content || []))
+      : [];
+    const notifications = notificationsResult.status === 'fulfilled' ? notificationsResult.value : [];
+    const unreadCount = unreadResult.status === 'fulfilled' ? unreadResult.value : 0;
+
+    if (inventoryResult.status === 'rejected') {
+      console.error('Error fetching pending inventory approvals:', inventoryResult.reason);
     }
+    if (notificationsResult.status === 'rejected' || unreadResult.status === 'rejected') {
+      console.error('Error fetching user notifications:',
+        notificationsResult.status === 'rejected' ? notificationsResult.reason : unreadResult.reason);
+    }
+
+    const items = [
+      ...movements.map((item) => ({ ...item, kind: 'inventory' })),
+      ...notifications.map((item) => ({ ...item, kind: 'notification' })),
+    ].sort((first, second) => new Date(second.createdAt || 0) - new Date(first.createdAt || 0));
+    setPendingApprovalItems(items);
+    setPendingApprovals(movements.length + unreadCount);
   };
 
   useEffect(() => {
@@ -434,6 +451,22 @@ const MainLayout = () => {
       setMobileOpen(false);
     }
     handleNotificationClose();
+  };
+
+  const handleApprovalItemClick = async (item) => {
+    if (item.kind === 'notification') {
+      if (!item.readAt) {
+        try {
+          await notificationService.markRead(item.id);
+        } catch (error) {
+          console.error('Error marking notification as read:', error);
+        }
+      }
+      handleNavigation(item.targetPath || '/approvals');
+      fetchPendingApprovals();
+      return;
+    }
+    handleNavigation('/inventory/movements');
   };
 
   const handleLogout = () => {
@@ -914,8 +947,8 @@ const MainLayout = () => {
                     ) : (
                       pendingApprovalItems.slice(0, 5).map((item) => (
                         <MenuItem 
-                          key={item.id}
-                          onClick={() => handleNavigation('/inventory/movements')}
+                          key={`${item.kind}-${item.id}`}
+                          onClick={() => handleApprovalItemClick(item)}
                           sx={{ 
                             py: 1.5,
                             borderBottom: '1px solid #ECECEC',
@@ -924,18 +957,28 @@ const MainLayout = () => {
                         >
                           <Box sx={{ width: '100%' }}>
                             <Stack direction="row" justifyContent="space-between" alignItems="center">
-                              <Typography variant="body2" sx={{ fontSize: '0.75rem', fontWeight: 500, color: '#111827' }}>
-                                {item.itemName || `Item #${item.itemId}`}
+                              <Typography variant="body2" sx={{
+                                fontSize: '0.75rem',
+                                fontWeight: item.kind === 'notification' && !item.readAt ? 700 : 500,
+                                color: '#111827',
+                              }}>
+                                {item.kind === 'notification' ? item.title : (item.itemName || `Item #${item.itemId}`)}
                               </Typography>
                               <Chip
-                                label={item.movementType}
+                                label={item.kind === 'notification'
+                                  ? item.type?.replaceAll('_', ' ')
+                                  : item.movementType}
                                 size="small"
-                                color={item.movementType === 'IN' ? 'success' : item.movementType === 'OUT' ? 'error' : 'warning'}
+                                color={item.kind === 'notification'
+                                  ? 'primary'
+                                  : item.movementType === 'IN' ? 'success' : item.movementType === 'OUT' ? 'error' : 'warning'}
                                 sx={{ height: 18, fontSize: '0.55rem' }}
                               />
                             </Stack>
                             <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
-                              {item.quantity} units • {item.reason || 'No reason provided'}
+                              {item.kind === 'notification'
+                                ? item.message
+                                : `${item.quantity} units • ${item.reason || 'No reason provided'}`}
                             </Typography>
                             <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem', display: 'block' }}>
                               {item.createdAt ? new Date(item.createdAt).toLocaleString() : 'N/A'}
@@ -945,9 +988,9 @@ const MainLayout = () => {
                       ))
                     )}
                     {pendingApprovalItems.length > 5 && (
-                      <MenuItem onClick={() => handleNavigation('/inventory/movements')}>
+                      <MenuItem onClick={() => handleNavigation('/approvals')}>
                         <Typography variant="body2" color="primary" sx={{ fontSize: '0.75rem' }}>
-                          View all {pendingApprovalItems.length} pending approvals
+                          View all approval requests
                         </Typography>
                       </MenuItem>
                     )}

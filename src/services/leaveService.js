@@ -123,18 +123,27 @@ export const leaveService = {
 
   
 
-  approveLeave: async (leaveId, approverId) => {
+  getPendingApprovals: async () => {
+    try {
+      const response = await api.get('/leave/pending');
+      const data = response?.data || response;
+      if (!Array.isArray(data)) {
+        throw new Error('The leave approval service returned an invalid response.');
+      }
+      return data.map(toCamelCase);
+    } catch (error) {
+      console.error('Error fetching pending leave approvals:', error);
+      throw error;
+    }
+  },
+
+  approveLeave: async (leaveId) => {
   try {
     if (!leaveId) {
       throw new Error('Leave ID is required');
     }
-    if (!approverId) {
-      throw new Error('Approver ID is required');
-    }
 
-    const response = await api.put(`/leave/${leaveId}/approve`, null, {
-      params: { approverId }
-    });
+    const response = await api.put(`/leave/${leaveId}/approve`);
     console.log('✅ Leave approved:', response);
     return toCamelCase(response);
   } catch (error) {

@@ -1,0 +1,31 @@
+.ant-modal .ant-modal-content {
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.18);
+}
+
+.ant-modal .ant-modal-header {
+  margin-bottom: 0;
+  padding: 20px 24px 12px;
+  border-bottom: 0;
+}
+
+.ant-modal .ant-modal-title {
+  color: #1f2937;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.ant-modal .ant-modal-body {
+  padding: 16px 24px 20px;
+}
+
+.ant-modal .ant-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 0;
+  padding: 12px 24px 20px;
+  border-top: 0;
+}

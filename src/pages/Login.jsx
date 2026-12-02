@@ -271,7 +271,7 @@ const Login = () => {
               required
               fullWidth
               id="email"
-              label="Email or username"
+              label="Email, phone, ID number, or username"
               name="email"
               type="text"
               autoComplete="username"

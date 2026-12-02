@@ -20,12 +20,12 @@ afterEach(() => {
 });
 
 describe('driver API client', () => {
-  it('sends authenticated mobile actions with the stable idempotency key', async () => {
+  it('sends punches to the shared timesheet endpoint with an idempotency key', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ accepted: true }), { status: 200 }),
     );
 
-    await apiCall('/driver/mobile/punch', {
+    await apiCall('/timesheet/punch', {
       method: 'POST',
       body: JSON.stringify({ punchType: 'CLOCK_IN' }),
       actionId: '4c39fbc1-6331-4c36-a84f-b60d204b19e8',
@@ -33,8 +33,25 @@ describe('driver API client', () => {
 
     const [url, options] = fetchMock.mock.calls[0];
     const headers = new Headers(options?.headers);
-    expect(url).toBe('https://trailers-backend.onrender.com/api/driver/mobile/punch');
+    expect(url).toBe('https://trailers-backend.onrender.com/api/timesheet/punch');
     expect(headers.get('Authorization')).toBe('Bearer driver-token');
+    expect(headers.get('X-Client-Action-Id')).toBe('4c39fbc1-6331-4c36-a84f-b60d204b19e8');
+  });
+
+  it('sends leave requests to the shared leave endpoint with an idempotency key', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ accepted: true }), { status: 200 }),
+    );
+
+    await apiCall('/leave/request', {
+      method: 'POST',
+      body: JSON.stringify({ driver_id: 7, leave_type_id: 3 }),
+      actionId: '4c39fbc1-6331-4c36-a84f-b60d204b19e8',
+    });
+
+    const [url, options] = fetchMock.mock.calls[0];
+    const headers = new Headers(options?.headers);
+    expect(url).toBe('https://trailers-backend.onrender.com/api/leave/request');
     expect(headers.get('X-Client-Action-Id')).toBe('4c39fbc1-6331-4c36-a84f-b60d204b19e8');
   });
 

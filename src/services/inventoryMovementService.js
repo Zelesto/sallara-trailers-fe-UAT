@@ -20,12 +20,32 @@ export const inventoryMovementService = {
         performedBy: movementData.performedBy,
         tripId: movementData.tripId || null,
         fuelSlipId: movementData.fuelSlipId || null,
+        locationId: movementData.locationId || null,
       };
       
       const response = await api.post('/inventory/recordMovement', payload);
       return response;
     } catch (error) {
       console.error('Error recording stock movement:', error);
+      throw error;
+    }
+  },
+
+  transferStock: async (transferData) => {
+    try {
+      const response = await api.post('/inventory/movements/transfer', {
+        itemId: transferData.itemId,
+        quantity: transferData.quantity,
+        sourceLocationId: transferData.sourceLocationId,
+        destinationLocationId: transferData.destinationLocationId,
+        reason: transferData.reason,
+        notes: transferData.notes,
+        referenceNumber: transferData.referenceNumber,
+        performedBy: transferData.performedBy,
+      });
+      return response;
+    } catch (error) {
+      console.error('Error transferring stock:', error);
       throw error;
     }
   },
