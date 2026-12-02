@@ -440,7 +440,7 @@ const MovementHistory = () => {
   // ============================================================
   const buildMovementColumns = () => [
     { header: 'Date',             value: (r) => (r.createdAt ? new Date(r.createdAt).toLocaleString() : ''), width: 20 },
-    { header: 'Item',             value: (r) => r.itemName || `Item #${r.itemId}`,           width: 25 },
+    { header: 'Item',             value: (r) => r.itemName || 'Item details unavailable',    width: 25 },
     { header: 'Type',             value: (r) => r.movementType,                              width: 12 },
     { header: 'Quantity',         value: (r) => r.quantity, type: 'number',                  width: 10 },
     { header: 'Reason',           value: (r) => r.reason || '',                              width: 30 },
@@ -753,7 +753,7 @@ const MovementHistory = () => {
                         <Stack direction="row" alignItems="center" spacing={0.5}>
                           <Inventory sx={{ fontSize: '0.7rem', color: '#6B7280' }} />
                           <Typography variant="body2" sx={{ fontSize: '0.7rem', fontWeight: 500 }}>
-                            {movement.itemName || `Item #${movement.itemId}`}
+                            {movement.itemName || 'Item details unavailable'}
                           </Typography>
                         </Stack>
                       </TableCell>
@@ -862,8 +862,10 @@ const MovementHistory = () => {
               <Stack spacing={2}>
                 <Grid container spacing={2}>
                   <Grid size={{ xs: 12, sm: 6 }}>
-                    <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Movement ID</Typography>
-                    <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>#{selectedMovement.id}</Typography>
+                    <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Reference</Typography>
+                    <Typography variant="body2" sx={{ fontSize: '0.85rem' }}>
+                      {selectedMovement.referenceNumber || 'Movement reference unavailable'}
+                    </Typography>
                   </Grid>
                   <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Date</Typography>
@@ -874,7 +876,7 @@ const MovementHistory = () => {
                   <Grid size={{ xs: 12, sm: 6 }}>
                     <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Item</Typography>
                     <Typography variant="body2" sx={{ fontSize: '0.85rem', fontWeight: 500 }}>
-                      {selectedMovement.itemName || `Item #${selectedMovement.itemId}`}
+                      {selectedMovement.itemName || 'Item details unavailable'}
                     </Typography>
                   </Grid>
                   <Grid size={{ xs: 12, sm: 6 }}>
@@ -975,7 +977,7 @@ const MovementHistory = () => {
                 <Box>
                   <Typography variant="subtitle2" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>Item</Typography>
                   <Typography variant="body2" sx={{ fontSize: '0.85rem', fontWeight: 500 }}>
-                    {selectedMovement.itemName || `Item #${selectedMovement.itemId}`}
+                    {selectedMovement.itemName || 'Item details unavailable'}
                   </Typography>
                 </Box>
                 <Box>

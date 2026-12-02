@@ -599,7 +599,7 @@ const LoadMerge = () => {
                               </TableCell>
                               <TableCell sx={{ fontSize: '0.75rem' }}>
                                 <Tooltip title={trip.referenceNumber || ''}>
-                                  <span>{trip.tripNumber || trip.id}</span>
+                                  <span>{trip.tripNumber || 'Trip number unavailable'}</span>
                                 </Tooltip>
                               </TableCell>
                               <TableCell>

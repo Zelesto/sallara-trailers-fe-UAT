@@ -310,7 +310,7 @@ const StockMovementForm = () => {
                   <MenuItem value="" sx={{ fontSize: '0.8rem' }}>Select Item</MenuItem>
                   {items.map(item => (
                     <MenuItem key={item.id} value={item.id} sx={{ fontSize: '0.8rem' }}>
-                      {item.name} ({item.sku || `#${item.id}`}) - {item.quantity || 0} {item.unitOfMeasure || 'units'}
+                      {item.name} ({item.sku || 'SKU unavailable'}) - {item.quantity || 0} {item.unitOfMeasure || 'units'}
                     </MenuItem>
                   ))}
                 </Select>

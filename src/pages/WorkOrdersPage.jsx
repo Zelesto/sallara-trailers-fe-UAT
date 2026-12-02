@@ -66,13 +66,13 @@ const itemsFrom = (response) => {
 };
 
 const customerLabel = (customer) =>
-  customer.name || customer.customerName || customer.companyName || customer.customerCode || `Customer ${customer.id}`;
+  customer.name || customer.customerName || customer.companyName || customer.customerCode || 'Customer details unavailable';
 
 const driverLabel = (driver) =>
-  [driver.firstName, driver.lastName].filter(Boolean).join(' ') || driver.name || `Driver ${driver.id}`;
+  [driver.firstName, driver.lastName].filter(Boolean).join(' ') || driver.name || 'Driver details unavailable';
 
 const vehicleLabel = (vehicle) =>
-  vehicle.registrationNumber || vehicle.registration || vehicle.fleetNumber || vehicle.name || `Vehicle ${vehicle.id}`;
+  vehicle.registrationNumber || vehicle.registration || vehicle.fleetNumber || vehicle.name || 'Vehicle details unavailable';
 
 const nextStatus = (status) => {
   const currentIndex = STATUSES.indexOf(status);

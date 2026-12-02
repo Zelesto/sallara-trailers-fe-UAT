@@ -62,7 +62,7 @@ const REPORT_STATUS_OPTIONS = [
 const asArray = (res) => (Array.isArray(res) ? res : (res?.content || res?.data || []));
 
 const personLabel = (d) =>
-  d?.name || [d?.firstName, d?.lastName].filter(Boolean).join(' ') || d?.fullName || `Driver #${d?.id}`;
+  d?.name || [d?.firstName, d?.lastName].filter(Boolean).join(' ') || d?.fullName || 'Driver details unavailable';
 
 // ============================================================
 // REPORT TYPES CONFIGURATION

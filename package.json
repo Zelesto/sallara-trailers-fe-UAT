@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run src/services/reportService.test.js src/services/user.test.js",
+    "test": "vitest run src/services/reportService.test.js src/services/user.test.js src/services/enumService.test.js",
     "lint": "eslint src --ext js,jsx --report-unused-disable-directives --max-warnings 0"
   },
   "dependencies": {

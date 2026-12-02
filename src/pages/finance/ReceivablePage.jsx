@@ -130,6 +130,13 @@ const determineStatus = (transaction) => {
   return 'PENDING';
 };
 
+const getTransactionReference = (transaction) =>
+  transaction.transactionNumber
+  || transaction.referenceNumber
+  || transaction.sourceReference
+  || transaction.description
+  || 'Transaction reference unavailable';
+
 const defaultPaymentForm = {
   amount: 0,
   paymentDate: new Date().toISOString().split('T')[0],
@@ -179,9 +186,7 @@ const ReceivablesPage = () => {
       
       const formattedTransactions = creditTransactions.map(transaction => ({
         ...transaction,
-        invoiceNumber: transaction.sourceType === 'INVOICE' 
-          ? `INV-${transaction.sourceId}`
-          : `${transaction.sourceType}_${transaction.sourceId}`,
+        transactionReference: getTransactionReference(transaction),
         customerName: getCustomerNameFromSource(transaction),
         status: determineStatus(transaction),
         daysOverdue: calculateDaysOverdue(transaction.postingDate),
@@ -205,7 +210,7 @@ const ReceivablesPage = () => {
   const getCustomerNameFromSource = (transaction) => {
     switch (transaction.sourceType) {
       case 'INVOICE':
-        return `Invoice ${transaction.sourceId}`;
+        return `Invoice ${transaction.sourceReference || transaction.transactionNumber || 'reference unavailable'}`;
       case 'PAYMENT':
         return 'Payment Received';
       case 'FUEL_SLIP':
@@ -221,7 +226,7 @@ const ReceivablesPage = () => {
     return transactions.filter(tx => {
       const q = searchTerm.toLowerCase();
       const matchesSearch =
-        tx.invoiceNumber?.toLowerCase().includes(q) ||
+        tx.transactionReference?.toLowerCase().includes(q) ||
         tx.customerName?.toLowerCase().includes(q) ||
         tx.description?.toLowerCase().includes(q) ||
         tx.sourceType?.toLowerCase().includes(q);
@@ -385,9 +390,9 @@ const ReceivablesPage = () => {
   };
 
   const exportToCSV = () => {
-    const headers = ['Transaction ID', 'Source Type', 'Description', 'Amount', 'Date', 'Due Date', 'Status'];
+    const headers = ['Transaction', 'Source Type', 'Description', 'Amount', 'Date', 'Due Date', 'Status'];
     const csvData = filteredReceivables.map(tx => [
-      tx.id,
+      tx.transactionReference,
       tx.sourceType,
       tx.description,
       tx.amount,
@@ -493,7 +498,7 @@ const ReceivablesPage = () => {
           <Grid item xs={12} md={4}>
             <TextField
               fullWidth
-              placeholder="Search by source, description, or ID..."
+              placeholder="Search by transaction, reference, description, or source..."
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
               InputProps={{
@@ -586,7 +591,7 @@ const ReceivablesPage = () => {
             <Table stickyHeader>
               <TableHead>
                 <TableRow sx={{ bgcolor: 'grey.50' }}>
-                  <TableCell sx={{ fontWeight: 600 }}>ID</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Transaction</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>Source Type</TableCell>
                   <TableCell sx={{ fontWeight: 600 }}>Description</TableCell>
                   <TableCell sx={{ fontWeight: 600 }} align="right">Amount</TableCell>
@@ -606,7 +611,7 @@ const ReceivablesPage = () => {
                       <TableRow key={row.id} hover>
                         <TableCell>
                           <Typography variant="body2" fontWeight={500}>
-                            {row.id}
+                            {row.transactionReference}
                           </Typography>
                         </TableCell>
                         <TableCell>
@@ -721,7 +726,7 @@ const ReceivablesPage = () => {
           Record Payment
           {selectedTransaction && (
             <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              Transaction #{selectedTransaction.id} - {selectedTransaction.description}
+              Transaction {selectedTransaction.transactionReference} - {selectedTransaction.description}
             </Typography>
           )}
         </DialogTitle>

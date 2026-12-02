@@ -165,7 +165,10 @@ const DebriefPOD = () => {
     if (user) {
       try {
         const userData = JSON.parse(user);
-        return userData.email || userData.username || 'System';
+        return [userData.firstName, userData.lastName].filter(Boolean).join(' ')
+          || userData.email
+          || userData.username
+          || 'System';
       } catch (e) {
         return 'System';
       }

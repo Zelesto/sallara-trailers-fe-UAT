@@ -121,35 +121,9 @@ export const timesheetService = {
       if (data?.content && Array.isArray(data.content)) {
         return data.content.map(entry => toCamelCase(entry));
       }
-      return data || [];
+      throw new Error('The timesheet service returned an invalid response.');
     } catch (error) {
       console.error('❌ Error fetching timesheet entries:', error);
-      if (error.response?.status === 404) {
-        return [];
-      }
-      if (error.response?.status === 500) {
-        console.warn('⚠️ Backend endpoint not implemented yet, returning mock data');
-        return [
-          { 
-            id: 1, 
-            date: new Date().toISOString().split('T')[0], 
-            startTime: '08:00', 
-            endTime: '16:30', 
-            breakDuration: 30, 
-            activityType: 'DRIVING', 
-            notes: 'Regular shift' 
-          },
-          { 
-            id: 2, 
-            date: new Date(Date.now() - 86400000).toISOString().split('T')[0], 
-            startTime: '09:00', 
-            endTime: '17:00', 
-            breakDuration: 45, 
-            activityType: 'REST', 
-            notes: 'Rest day' 
-          },
-        ];
-      }
       throw error;
     }
   },
@@ -167,7 +141,7 @@ export const timesheetService = {
       return toCamelCase(data);
     } catch (error) {
       console.error('❌ Error fetching active punch:', error);
-      return null;
+      throw error;
     }
   },
 
@@ -184,7 +158,7 @@ export const timesheetService = {
       return response;
     } catch (error) {
       console.error('❌ Error fetching total hours:', error);
-      return 0;
+      throw error;
     }
   },
 };

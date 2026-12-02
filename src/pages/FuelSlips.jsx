@@ -521,9 +521,9 @@ function FuelSlips() {
         try {
           // 1 retry: getTripById retries 3x on 404, which was very slow for deleted trips
           const trip = await tripService.getTripById(tid, 1);
-          return [tid, trip?.tripNumber || `Trip #${tid}`];
+          return [tid, trip?.tripNumber || 'Trip details unavailable'];
         } catch {
-          return [tid, `Trip #${tid}`];
+          return [tid, 'Trip details unavailable'];
         }
       })
     ).then((pairs) => {
@@ -720,7 +720,10 @@ function FuelSlips() {
     if (!verifyId) return;
     setVerifying(true);
     try {
-      const currentUser = user?.username || user?.email || 'SYSTEM';
+      const currentUser = [user?.firstName, user?.lastName].filter(Boolean).join(' ')
+        || user?.username
+        || user?.email
+        || 'SYSTEM';
       await fuelService.verifyFuelSlip(verifyId, currentUser);
       setVerifyDialogOpen(false);
       setVerifyId(null);
@@ -1380,7 +1383,7 @@ function FuelSlips() {
                           </Typography>
                           {slip.tripId && (
                             <Chip
-                              label={tripNumbers[slip.tripId] || `Trip #${slip.tripId}`}
+                              label={tripNumbers[slip.tripId] || 'Trip details unavailable'}
                               size="small"
                               color="info"
                               variant="outlined"

@@ -20,13 +20,16 @@ const UserProfile = ({ user, isSelfView = false }) => {
   const safeUser = user || {};
   
   // Safe data extraction with defaults
-  const username = safeUser.username || 'Unknown User';
+  const displayName = [safeUser.firstName, safeUser.lastName].filter(Boolean).join(' ')
+    || safeUser.username
+    || safeUser.email
+    || 'Name missing';
   const email = safeUser.email || 'No email provided';
   const enabled = safeUser.enabled !== undefined ? safeUser.enabled : false;
   const roles = safeUser.roles || [];
   const permissions = safeUser.permissions || [];
-  const createdAt = safeUser.createdAt || safeUser.createdDate || safeUser.creationDate || new Date().toISOString();
-  const updatedAt = safeUser.updatedAt || safeUser.lastModifiedDate || safeUser.updatedDate || new Date().toISOString();
+  const createdAt = safeUser.createdAt || safeUser.createdDate || safeUser.creationDate;
+  const updatedAt = safeUser.updatedAt || safeUser.lastModifiedDate || safeUser.updatedDate;
   const image = safeUser.image || safeUser.avatar || safeUser.profileImage || null;
   
   // Get role names safely
@@ -98,7 +101,7 @@ const UserProfile = ({ user, isSelfView = false }) => {
               <Box sx={{ position: 'relative', display: 'inline-block' }}>
                 <Avatar
                   src={image || undefined}
-                  alt={username}
+                  alt={displayName}
                   sx={{ 
                     width: 120, 
                     height: 120, 
@@ -111,7 +114,7 @@ const UserProfile = ({ user, isSelfView = false }) => {
                     fontWeight: 600
                   }}
                 >
-                  {!image && getInitials(username)}
+                  {!image && getInitials(displayName)}
                 </Avatar>
                 <Box sx={{
                   position: 'absolute',
@@ -127,7 +130,7 @@ const UserProfile = ({ user, isSelfView = false }) => {
               </Box>
 
               <Typography variant="h5" fontWeight="600" gutterBottom>
-                {username}
+                {displayName}
               </Typography>
               
               {/* Role chips */}

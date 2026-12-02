@@ -856,8 +856,11 @@ async function calculateWithMapbox(origin, destination, vehicleType) {
 async function calculateWithGraphHopper(origin, destination, vehicleType) {
   try {
     const apiKey = typeof import.meta !== 'undefined' && import.meta.env
-      ? (import.meta.env.VITE_GRAPHHOPPER_KEY || 'demo_key')
-      : 'demo_key';
+      ? import.meta.env.VITE_GRAPHHOPPER_KEY
+      : '';
+    if (!apiKey) {
+      throw new Error('GraphHopper API key is not configured. Set VITE_GRAPHHOPPER_KEY.');
+    }
 
     const response = await fetch(
       `https://graphhopper.com/api/1/route?point=${encodeURIComponent(origin)}&point=${encodeURIComponent(destination)}&vehicle=truck&locale=en&key=${apiKey}&points_encoded=false`

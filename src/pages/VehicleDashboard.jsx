@@ -82,11 +82,9 @@ import {
   Close as CloseIcon,
 } from '@mui/icons-material';
 import { vehicleService } from '../services/vehicleService';
-import { fuelService } from '../services/fuelService';
 import { certificateService } from '../services/certificateService';
 import { maintenanceService } from '../services/maintenanceService';
 import tripService from '../services/tripService';
-import api from '../services/api';
 import { ResponsiveContainer } from '../components/ResponsiveContainer';
 
 // ============================================================
@@ -179,9 +177,17 @@ const StatCard = ({ title, value, subtitle, icon: Icon, color = '#4F46E5', loadi
 // ============================================================
 // FUEL TANK CARD
 // ============================================================
-const FuelTankCard = ({ title, capacity, currentLevel, unit = 'L', color = '#4F46E5', onReset }) => {
-  const percentage = capacity > 0 ? (currentLevel / capacity) * 100 : 0;
+const FuelTankCard = ({ title, capacity, currentLevel, averageConsumption, unit = 'L', color = '#4F46E5', onReset }) => {
+  const hasCapacity = capacity !== null && capacity !== undefined && capacity !== '' && Number(capacity) > 0;
+  const hasCurrentLevel = currentLevel !== null && currentLevel !== undefined && currentLevel !== '';
+  const percentage = hasCapacity && hasCurrentLevel
+    ? Math.max(0, Math.min(100, (Number(currentLevel) / Number(capacity)) * 100))
+    : null;
+  const estimatedRange = hasCurrentLevel && Number(averageConsumption) > 0
+    ? (Number(currentLevel) / Number(averageConsumption)) * 100
+    : null;
   const getColor = () => {
+    if (percentage === null) return '#9CA3AF';
     if (percentage > 60) return '#22C55E';
     if (percentage > 25) return '#F59E0B';
     return '#EF4444';
@@ -215,7 +221,7 @@ const FuelTankCard = ({ title, capacity, currentLevel, unit = 'L', color = '#4F4
         >
           <Box
             sx={{
-              width: `${Math.min(percentage, 100)}%`,
+              width: `${percentage ?? 0}%`,
               height: '100%',
               bgcolor: getColor(),
               borderRadius: 12,
@@ -260,7 +266,7 @@ const FuelTankCard = ({ title, capacity, currentLevel, unit = 'L', color = '#4F4
           }}
         >
           <Typography variant="caption" sx={{ fontWeight: 700, color: '#111827', fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>
-            {percentage.toFixed(0)}%
+            {percentage === null ? 'N/A' : `${percentage.toFixed(0)}%`}
           </Typography>
         </Box>
       </Box>
@@ -271,7 +277,7 @@ const FuelTankCard = ({ title, capacity, currentLevel, unit = 'L', color = '#4F4
             Current Level
           </Typography>
           <Typography variant="body2" sx={{ fontWeight: 700, color: '#111827', fontSize: { xs: '0.75rem', sm: '0.85rem' } }}>
-            {currentLevel.toFixed(1)} {unit}
+            {hasCurrentLevel ? `${Number(currentLevel).toFixed(1)} ${unit}` : 'Not recorded'}
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -279,7 +285,7 @@ const FuelTankCard = ({ title, capacity, currentLevel, unit = 'L', color = '#4F4
             Capacity
           </Typography>
           <Typography variant="body2" sx={{ fontWeight: 700, color: '#111827', fontSize: { xs: '0.75rem', sm: '0.85rem' } }}>
-            {capacity} {unit}
+            {hasCapacity ? `${capacity} ${unit}` : 'Not configured'}
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -287,29 +293,31 @@ const FuelTankCard = ({ title, capacity, currentLevel, unit = 'L', color = '#4F4
             Est. Range
           </Typography>
           <Typography variant="body2" sx={{ fontWeight: 700, color: '#4F46E5', fontSize: { xs: '0.75rem', sm: '0.85rem' } }}>
-            {(currentLevel * 0.1).toFixed(0)} km
+            {estimatedRange === null ? 'Not available' : `${estimatedRange.toFixed(0)} km`}
           </Typography>
         </Box>
-        <Button
-          variant="outlined"
-          size="small"
-          startIcon={<RefreshIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }} />}
-          onClick={() => { if (typeof onReset === 'function') onReset(); }}
-          sx={{ 
-            mt: 1, 
-            fontSize: { xs: '0.6rem', sm: '0.7rem' },
-            borderRadius: '8px',
-            borderColor: '#4F46E5',
-            color: '#4F46E5',
-            textTransform: 'none',
-            '&:hover': {
+        {hasCapacity && typeof onReset === 'function' && (
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<RefreshIcon sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }} />}
+            onClick={onReset}
+            sx={{
+              mt: 1,
+              fontSize: { xs: '0.6rem', sm: '0.7rem' },
+              borderRadius: '8px',
               borderColor: '#4F46E5',
-              bgcolor: '#EEF2FF',
-            },
-          }}
-        >
-          Reset to Full
-        </Button>
+              color: '#4F46E5',
+              textTransform: 'none',
+              '&:hover': {
+                borderColor: '#4F46E5',
+                bgcolor: '#EEF2FF',
+              },
+            }}
+          >
+            Reset to Full
+          </Button>
+        )}
       </Stack>
     </Paper>
   );
@@ -550,9 +558,12 @@ const OverviewTab = ({ vehicle, fuelData, serviceRecords, certificates, loading,
   const completedServices = serviceRecords?.filter(s => s.status === 'COMPLETED').length || 0;
   const activeCertificates = certificates?.filter(c => c.status === 'ACTIVE').length || 0;
   
-  const totalFuelCapacity = (fuelData?.tank1Capacity || 0) + (fuelData?.tank2Capacity || 0);
-  const totalFuelCurrent = (fuelData?.tank1Current || 0) + (fuelData?.tank2Current || 0);
-  const fuelPercentage = totalFuelCapacity > 0 ? (totalFuelCurrent / totalFuelCapacity) * 100 : 0;
+  const hasFuelStatus = fuelData?.tank1Capacity != null
+    && fuelData?.tank1Current != null
+    && Number(fuelData.tank1Capacity) > 0;
+  const totalFuelCapacity = Number(fuelData?.tank1Capacity) || 0;
+  const totalFuelCurrent = Number(fuelData?.tank1Current) || 0;
+  const fuelPercentage = hasFuelStatus ? (totalFuelCurrent / totalFuelCapacity) * 100 : null;
 
   return (
     <Box>
@@ -590,10 +601,10 @@ const OverviewTab = ({ vehicle, fuelData, serviceRecords, certificates, loading,
         <Grid size={{ xs: 6, sm: 3 }}>
           <StatCard
             title="Fuel Level"
-            value={`${fuelPercentage.toFixed(0)}%`}
-            subtitle={`${totalFuelCurrent} / ${totalFuelCapacity} L`}
+            value={fuelPercentage === null ? 'N/A' : `${fuelPercentage.toFixed(0)}%`}
+            subtitle={hasFuelStatus ? `${totalFuelCurrent} / ${totalFuelCapacity} L` : 'Fuel data unavailable'}
             icon={FuelIcon}
-            color={fuelPercentage > 60 ? '#22C55E' : fuelPercentage > 25 ? '#F59E0B' : '#EF4444'}
+            color={fuelPercentage === null ? '#9CA3AF' : fuelPercentage > 60 ? '#22C55E' : fuelPercentage > 25 ? '#F59E0B' : '#EF4444'}
             loading={loading}
           />
         </Grid>
@@ -603,20 +614,12 @@ const OverviewTab = ({ vehicle, fuelData, serviceRecords, certificates, loading,
       <Grid container spacing={{ xs: 1.5, sm: 2 }} sx={{ mb: 3 }}>
         <Grid size={{ xs: 12, md: 6 }}>
           <FuelTankCard
-            title="Main Tank"
+            title="Vehicle Tank"
             capacity={fuelData.tank1Capacity}
             currentLevel={fuelData.tank1Current}
+            averageConsumption={fuelData.avgConsumption}
             color="#4F46E5"
-            onReset={() => handleResetFuel(1)}
-          />
-        </Grid>
-        <Grid size={{ xs: 12, md: 6 }}>
-          <FuelTankCard
-            title="Reserve Tank"
-            capacity={fuelData.tank2Capacity}
-            currentLevel={fuelData.tank2Current}
-            color="#8B5CF6"
-            onReset={() => handleResetFuel(2)}
+            onReset={handleResetFuel}
           />
         </Grid>
       </Grid>
@@ -747,13 +750,13 @@ const OverviewTab = ({ vehicle, fuelData, serviceRecords, certificates, loading,
 // ============================================================
 // FUEL MANAGEMENT TAB
 // ============================================================
-const FuelManagementTab = ({ fuelData, setFuelData, vehicle, onResetFuel, onUpdateFuel }) => {
+const FuelManagementTab = ({ fuelData, setFuelData, onResetFuel, onUpdateFuel }) => {
   const [saving, setSaving] = useState(false);
 
   const handleConsumptionChange = (type, value) => {
     setFuelData(prev => ({
       ...prev,
-      [type]: parseFloat(value) || 0,
+      [type]: value === '' ? null : Number(value),
     }));
   };
 
@@ -763,7 +766,6 @@ const FuelManagementTab = ({ fuelData, setFuelData, vehicle, onResetFuel, onUpda
       const payload = {
         fuelLevel: fuelData.tank1Current,
         avgConsumption: fuelData.avgConsumption,
-        virtualConsumption: fuelData.virtualConsumption,
         fuelCapacity: fuelData.tank1Capacity,
       };
       
@@ -804,10 +806,11 @@ const FuelManagementTab = ({ fuelData, setFuelData, vehicle, onResetFuel, onUpda
           <Grid size={{ xs: 12, md: 6 }}>
             <TextField
               fullWidth
-              label="User Set Average Consumption (L/100km)"
+              label="Average Consumption (L/100km)"
               type="number"
-              value={fuelData.avgConsumption}
+              value={fuelData.avgConsumption ?? ''}
               onChange={(e) => handleConsumptionChange('avgConsumption', e.target.value)}
+              inputProps={{ min: 0, step: 0.1 }}
               size="small"
               InputProps={{
                 startAdornment: <InputAdornment position="start"><FuelIcon sx={{ fontSize: '0.9rem' }} /></InputAdornment>,
@@ -816,102 +819,24 @@ const FuelManagementTab = ({ fuelData, setFuelData, vehicle, onResetFuel, onUpda
               sx={{ '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } } }}
             />
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>
-              Based on user input and manual calculations
-            </Typography>
-          </Grid>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <TextField
-              fullWidth
-              label="Virtual Average Consumption (L/100km)"
-              type="number"
-              value={fuelData.virtualConsumption}
-              onChange={(e) => handleConsumptionChange('virtualConsumption', e.target.value)}
-              size="small"
-              InputProps={{
-                startAdornment: <InputAdornment position="start"><TrendingUpIcon sx={{ fontSize: '0.9rem' }} /></InputAdornment>,
-                endAdornment: <InputAdornment position="end">L/100km</InputAdornment>,
-              }}
-              sx={{ '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } } }}
-            />
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>
-              Based on refills and month-end confirmations
+              Stored with the vehicle record.
             </Typography>
           </Grid>
         </Grid>
       </Paper>
 
       <Grid container spacing={{ xs: 1.5, sm: 2 }}>
-        <Grid size={{ xs: 12, md: 6 }}>
+        <Grid size={{ xs: 12 }}>
           <FuelTankCard
-            title="Main Tank"
+            title="Vehicle Tank"
             capacity={fuelData.tank1Capacity}
             currentLevel={fuelData.tank1Current}
+            averageConsumption={fuelData.avgConsumption}
             color="#4F46E5"
-            onReset={() => onResetFuel(1)}
-          />
-        </Grid>
-        <Grid size={{ xs: 12, md: 6 }}>
-          <FuelTankCard
-            title="Reserve Tank"
-            capacity={fuelData.tank2Capacity}
-            currentLevel={fuelData.tank2Current}
-            color="#8B5CF6"
-            onReset={() => onResetFuel(2)}
+            onReset={onResetFuel}
           />
         </Grid>
       </Grid>
-
-      <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: { xs: '12px', sm: '16px' }, border: '1px solid #ECECEC', mt: 3 }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: '0.8rem', sm: '0.9rem' }, mb: 2 }}>
-          Fuel Consumption Comparison
-        </Typography>
-        <Grid container spacing={{ xs: 1.5, sm: 2 }}>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Card sx={{ bgcolor: '#F9FAFB', borderRadius: '12px' }}>
-              <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                  <Box>
-                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>
-                      User Set Average
-                    </Typography>
-                    <Typography variant="h4" sx={{ fontWeight: 700, color: '#4F46E5', fontSize: { xs: '1.2rem', sm: '1.5rem' } }}>
-                      {fuelData.avgConsumption} L/100km
-                    </Typography>
-                  </Box>
-                  <Box sx={{ bgcolor: '#EEF2FF', p: 1, borderRadius: '8px' }}>
-                    <TrendingUpIcon sx={{ color: '#4F46E5' }} />
-                  </Box>
-                </Stack>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>
-                  Est. Range: {(fuelData.tank1Current / fuelData.avgConsumption * 100).toFixed(0)} km
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid size={{ xs: 12, md: 6 }}>
-            <Card sx={{ bgcolor: '#F9FAFB', borderRadius: '12px' }}>
-              <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                  <Box>
-                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>
-                      Virtual Average
-                    </Typography>
-                    <Typography variant="h4" sx={{ fontWeight: 700, color: '#8B5CF6', fontSize: { xs: '1.2rem', sm: '1.5rem' } }}>
-                      {fuelData.virtualConsumption} L/100km
-                    </Typography>
-                  </Box>
-                  <Box sx={{ bgcolor: '#EDE9FE', p: 1, borderRadius: '8px' }}>
-                    <TrendingUpIcon sx={{ color: '#8B5CF6' }} />
-                  </Box>
-                </Stack>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>
-                  Est. Range: {(fuelData.tank2Current / fuelData.virtualConsumption * 100).toFixed(0)} km
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-        </Grid>
-      </Paper>
     </Box>
   );
 };
@@ -1221,7 +1146,7 @@ const TripsTab = ({ trips, loading }) => {
             <TableRow key={trip.id} hover>
               <TableCell>
                 <Typography variant="body2" sx={{ fontWeight: 600, color: '#4F46E5', fontSize: { xs: '0.7rem', sm: '0.8rem' } }}>
-                  {trip.tripNumber || `#${trip.id}`}
+                  {trip.tripNumber || 'Trip details unavailable'}
                 </Typography>
               </TableCell>
               <TableCell>
@@ -1576,12 +1501,9 @@ const VehicleDashboard = () => {
   const [editingCertificate, setEditingCertificate] = useState(null);
 
   const [fuelData, setFuelData] = useState({
-    tank1Capacity: 400,
-    tank1Current: 320,
-    tank2Capacity: 300,
-    tank2Current: 240,
-    avgConsumption: 12.5,
-    virtualConsumption: 11.8,
+    tank1Capacity: null,
+    tank1Current: null,
+    avgConsumption: null,
   });
 
   useEffect(() => {
@@ -1591,7 +1513,7 @@ const VehicleDashboard = () => {
       fetchCertificates(id);
       fetchTrips(id);
     } else {
-      setError('No vehicle ID provided');
+      setError('Vehicle details were not provided. Return to the vehicle list and select a vehicle.');
       setLoading(false);
     }
   }, [id]);
@@ -1601,16 +1523,12 @@ const VehicleDashboard = () => {
     try {
       const data = await vehicleService.getVehicleById(vehicleId);
       setVehicle(data);
-      
-      if (data.fuelCapacity) {
-        setFuelData(prev => ({
-          ...prev,
-          tank1Capacity: data.fuelCapacity || 400,
-          tank1Current: data.currentFuelLevel || 320,
-          avgConsumption: data.avgConsumption || 12.5,
-          virtualConsumption: data.virtualConsumption || 11.8,
-        }));
-      }
+      const currentFuelData = {
+        tank1Capacity: data.fuelCapacity ?? null,
+        tank1Current: data.currentFuelLevel ?? null,
+        avgConsumption: data.avgConsumption == null ? null : Number(data.avgConsumption),
+      };
+      setFuelData(currentFuelData);
 
       const newNotifications = [];
       
@@ -1654,8 +1572,10 @@ const VehicleDashboard = () => {
         }
       }
 
-      const fuelPercentage = (fuelData.tank1Current / fuelData.tank1Capacity) * 100;
-      if (fuelPercentage < 15) {
+      const fuelPercentage = currentFuelData.tank1Capacity > 0 && currentFuelData.tank1Current != null
+        ? (Number(currentFuelData.tank1Current) / Number(currentFuelData.tank1Capacity)) * 100
+        : null;
+      if (fuelPercentage !== null && fuelPercentage < 15) {
         newNotifications.push({
           id: 3,
           icon: <FuelIcon />,
@@ -1676,31 +1596,30 @@ const VehicleDashboard = () => {
   const fetchServiceRecords = async (vehicleId) => {
     try {
       const records = await maintenanceService.getMaintenanceSchedule(vehicleId);
-      setServiceRecords(records || []);
+      setServiceRecords(records);
     } catch (err) {
       console.error('Error fetching service records:', err);
-      setServiceRecords([]);
+      setError('Failed to load vehicle maintenance records.');
     }
   };
 
   const fetchCertificates = async (vehicleId) => {
     try {
-      const response = await api.get(`/vehicles/${vehicleId}/certificates`);
-      const certs = Array.isArray(response) ? response : [];
+      const certs = await certificateService.getCertificates(vehicleId);
       setCertificates(certs);
     } catch (error) {
       console.error('Error fetching certificates:', error);
-      setCertificates([]);
+      setError('Failed to load vehicle certificates.');
     }
   };
 
   const fetchTrips = async (vehicleId) => {
     try {
       const tripsData = await tripService.getTripsByVehicle(vehicleId);
-      setTrips(tripsData || []);
+      setTrips(tripsData);
     } catch (err) {
       console.error('Error fetching trips:', err);
-      setTrips([]);
+      setError('Failed to load vehicle trips.');
     }
   };
 
@@ -1716,42 +1635,48 @@ const VehicleDashboard = () => {
     navigate(`/vehicles/${id}/edit`);
   };
 
-  const handleResetFuel = async (tank) => {
+  const handleResetFuel = async () => {
     try {
       await vehicleService.resetFuelToFull(id);
-      setFuelData(prev => {
-        if (tank === 1) {
-          return { ...prev, tank1Current: prev.tank1Capacity };
-        } else {
-          return { ...prev, tank2Current: prev.tank2Capacity };
-        }
+      const data = await vehicleService.getVehicleById(id);
+      setVehicle(data);
+      setFuelData({
+        tank1Capacity: data.fuelCapacity ?? null,
+        tank1Current: data.currentFuelLevel ?? null,
+        avgConsumption: data.avgConsumption == null ? null : Number(data.avgConsumption),
       });
     } catch (err) {
       console.error('Error resetting fuel:', err);
       setError('Failed to reset fuel level');
-      setTimeout(() => setError(null), 3000);
     }
   };
 
-  const handleUpdateFuel = async (fuelData) => {
+  const handleUpdateFuel = async (updatedFuelData) => {
     try {
-      const payload = typeof fuelData === 'number' 
-        ? { fuelLevel: fuelData }
-        : fuelData;
-        
-      await vehicleService.updateFuelLevel(id, payload);
-      const data = await vehicleService.getVehicleById(id);
-      if (data.fuelCapacity) {
-        setFuelData(prev => ({
-          ...prev,
-          tank1Capacity: data.fuelCapacity || 400,
-          tank1Current: data.currentFuelLevel || 320,
-        }));
+      const vehicleChanges = {};
+      if (updatedFuelData.avgConsumption != null) {
+        vehicleChanges.avgConsumption = updatedFuelData.avgConsumption;
       }
+      if (updatedFuelData.fuelCapacity != null) {
+        vehicleChanges.fuelCapacity = updatedFuelData.fuelCapacity;
+      }
+      if (Object.keys(vehicleChanges).length > 0) {
+        await vehicleService.updateVehicle(id, vehicleChanges);
+      }
+      if (updatedFuelData.fuelLevel != null) {
+        await vehicleService.updateFuelLevel(id, { fuelLevel: updatedFuelData.fuelLevel });
+      }
+
+      const data = await vehicleService.getVehicleById(id);
+      setVehicle(data);
+      setFuelData({
+        tank1Capacity: data.fuelCapacity ?? null,
+        tank1Current: data.currentFuelLevel ?? null,
+        avgConsumption: data.avgConsumption == null ? null : Number(data.avgConsumption),
+      });
     } catch (err) {
       console.error('Error updating fuel:', err);
       setError('Failed to update fuel settings');
-      setTimeout(() => setError(null), 3000);
     }
   };
 
@@ -1827,9 +1752,17 @@ const VehicleDashboard = () => {
     );
   }
 
-  const totalFuelCapacity = fuelData.tank1Capacity + fuelData.tank2Capacity;
-  const totalFuelCurrent = fuelData.tank1Current + fuelData.tank2Current;
-  const fuelPercentage = totalFuelCapacity > 0 ? (totalFuelCurrent / totalFuelCapacity) * 100 : 0;
+  const hasFuelStatus = fuelData.tank1Capacity != null
+    && fuelData.tank1Current != null
+    && Number(fuelData.tank1Capacity) > 0;
+  const totalFuelCapacity = Number(fuelData.tank1Capacity) || 0;
+  const totalFuelCurrent = Number(fuelData.tank1Current) || 0;
+  const fuelPercentage = hasFuelStatus
+    ? Math.max(0, Math.min(100, (totalFuelCurrent / totalFuelCapacity) * 100))
+    : null;
+  const estimatedRange = fuelData.avgConsumption > 0 && hasFuelStatus
+    ? (totalFuelCurrent / Number(fuelData.avgConsumption)) * 100
+    : null;
 
   return (
     <ResponsiveContainer>
@@ -1977,18 +1910,18 @@ const VehicleDashboard = () => {
                   Total Fuel
                 </Typography>
                 <Typography variant="caption" sx={{ fontWeight: 600, fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>
-                  {totalFuelCurrent} / {totalFuelCapacity} L
+                  {hasFuelStatus ? `${totalFuelCurrent} / ${totalFuelCapacity} L` : 'Not recorded'}
                 </Typography>
               </Box>
               <LinearProgress
                 variant="determinate"
-                value={fuelPercentage}
+                value={fuelPercentage ?? 0}
                 sx={{
                   height: 8,
                   borderRadius: 4,
                   bgcolor: '#F3F4F6',
                   '& .MuiLinearProgress-bar': {
-                    bgcolor: fuelPercentage > 60 ? '#22C55E' : fuelPercentage > 25 ? '#F59E0B' : '#EF4444',
+                    bgcolor: fuelPercentage === null ? '#9CA3AF' : fuelPercentage > 60 ? '#22C55E' : fuelPercentage > 25 ? '#F59E0B' : '#EF4444',
                     borderRadius: 4,
                   },
                 }}
@@ -1996,10 +1929,10 @@ const VehicleDashboard = () => {
             </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
               <Typography variant="caption" sx={{ color: '#6B7280', fontSize: { xs: '0.5rem', sm: '0.6rem' } }}>
-                Est. Range: {(totalFuelCurrent * 0.1).toFixed(0)} km
+                Est. Range: {estimatedRange === null ? 'Not available' : `${estimatedRange.toFixed(0)} km`}
               </Typography>
               <Typography variant="caption" sx={{ color: '#6B7280', fontSize: { xs: '0.5rem', sm: '0.6rem' } }}>
-                {fuelPercentage.toFixed(0)}%
+                {fuelPercentage === null ? 'N/A' : `${fuelPercentage.toFixed(0)}%`}
               </Typography>
             </Box>
           </Box>
@@ -2051,7 +1984,6 @@ const VehicleDashboard = () => {
             <FuelManagementTab
               fuelData={fuelData}
               setFuelData={setFuelData}
-              vehicle={vehicle}
               onResetFuel={handleResetFuel}
               onUpdateFuel={handleUpdateFuel}
             />

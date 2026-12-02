@@ -719,7 +719,7 @@ const PODDetails = () => {
             <Grid container spacing={{ xs: 1, sm: 1.5 }}>
               <Grid size={{ xs: 12, sm: 6 }}>
                 <InfoItem label="POD Number" value={pod.podNumber} />
-                <InfoItem label="Trip ID" value={`#${pod.tripId || 'N/A'}`} />
+                <InfoItem label="Trip" value={tripDetails?.tripNumber || pod.tripNumber || 'Trip details unavailable'} />
                 <InfoItem label="Customer Name" value={pod.customerName || 'N/A'} />
                 <InfoItem label="Delivery Date" value={pod.deliveryDate ? new Date(pod.deliveryDate).toLocaleDateString() : 'N/A'} />
                 {pod.driverName && (

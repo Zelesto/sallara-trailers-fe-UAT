@@ -37,7 +37,6 @@ import {
   CheckCircle as CheckCircleIcon,
   Warning as WarningIcon,
   Info as InfoIcon,
-  TrendingUp as TrendingUpIcon,
   Event as EventIcon,
   Numbers as NumbersIcon,
 } from '@mui/icons-material';
@@ -158,7 +157,7 @@ const VehicleForm = () => {
     fuelType: 'Diesel',
     currentMileage: 0,
     status: 'ACTIVE',
-    avgConsumption: 0,
+    avgConsumption: '',
     currentOdometer: 0,
     lastServiceDate: null,
     lastServiceOdometer: null,
@@ -180,9 +179,8 @@ const VehicleForm = () => {
     lastMaintenanceDate: null,
     nextMaintenanceDue: null,
     fuelEfficiency: null,
-    fuelCapacity: 400,
-    currentFuelLevel: 320,
-    virtualConsumption: 11.8,
+    fuelCapacity: '',
+    currentFuelLevel: '',
   });
 
   useEffect(() => {
@@ -204,7 +202,7 @@ const VehicleForm = () => {
         vehicleType: vehicle.vehicleType || 'TRUCK',
         fuelType: vehicle.fuelType || 'Diesel',
         currentMileage: vehicle.currentMileage || 0,
-        avgConsumption: vehicle.avgConsumption || 0,
+        avgConsumption: vehicle.avgConsumption ?? '',
         currentOdometer: vehicle.currentOdometer || 0,
         lastServiceDate: vehicle.lastServiceDate || null,
         lastServiceOdometer: vehicle.lastServiceOdometer || null,
@@ -227,9 +225,8 @@ const VehicleForm = () => {
         insuranceProvider: vehicle.insuranceProvider || '',
         isActive: vehicle.isActive !== undefined ? vehicle.isActive : true,
         version: vehicle.version || 0,
-        fuelCapacity: vehicle.fuelCapacity || 400,
-        currentFuelLevel: vehicle.currentFuelLevel || 320,
-        virtualConsumption: vehicle.virtualConsumption || 11.8,
+        fuelCapacity: vehicle.fuelCapacity ?? '',
+        currentFuelLevel: vehicle.currentFuelLevel ?? '',
       });
       setError('');
     } catch (err) {
@@ -276,6 +273,16 @@ const VehicleForm = () => {
     }
     if (formData.year && (isNaN(formData.year) || formData.year < 1900 || formData.year > new Date().getFullYear() + 1)) {
       errors.year = 'Please enter a valid year';
+    }
+    if (formData.fuelCapacity !== '' && Number(formData.fuelCapacity) <= 0) {
+      errors.fuelCapacity = 'Fuel capacity must be greater than zero';
+    }
+    if (formData.currentFuelLevel !== '' && Number(formData.currentFuelLevel) < 0) {
+      errors.currentFuelLevel = 'Fuel level cannot be negative';
+    }
+    if (formData.fuelCapacity !== '' && formData.currentFuelLevel !== ''
+      && Number(formData.currentFuelLevel) > Number(formData.fuelCapacity)) {
+      errors.currentFuelLevel = 'Fuel level cannot exceed capacity';
     }
 
     setFormErrors(errors);
@@ -357,9 +364,6 @@ const VehicleForm = () => {
         currentFuelLevel: formData.currentFuelLevel !== undefined && formData.currentFuelLevel !== '' 
           ? parseFloat(formData.currentFuelLevel) 
           : null,
-        virtualConsumption: formData.virtualConsumption !== undefined && formData.virtualConsumption !== '' 
-          ? parseFloat(formData.virtualConsumption) 
-          : null,
       };
 
       console.log('📤 Sending vehicle data:', vehicleData);
@@ -407,9 +411,11 @@ const VehicleForm = () => {
     );
   }
 
-  const fuelPercentage = formData.fuelCapacity > 0 
-    ? (formData.currentFuelLevel / formData.fuelCapacity) * 100 
-    : 0;
+  const hasFuelStatus = formData.fuelCapacity !== '' && formData.currentFuelLevel !== ''
+    && Number(formData.fuelCapacity) > 0;
+  const fuelPercentage = hasFuelStatus
+    ? Math.max(0, Math.min(100, (Number(formData.currentFuelLevel) / Number(formData.fuelCapacity)) * 100))
+    : null;
 
   return (
     <ResponsiveContainer>
@@ -820,6 +826,9 @@ const VehicleForm = () => {
                 type="number"
                 value={formData.fuelCapacity}
                 onChange={handleChange}
+                inputProps={{ min: 0, step: 0.1 }}
+                error={Boolean(formErrors.fuelCapacity)}
+                helperText={formErrors.fuelCapacity}
                 size="small"
                 sx={{
                   '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } },
@@ -840,6 +849,9 @@ const VehicleForm = () => {
                 type="number"
                 value={formData.currentFuelLevel}
                 onChange={handleChange}
+                inputProps={{ min: 0, step: 0.1 }}
+                error={Boolean(formErrors.currentFuelLevel)}
+                helperText={formErrors.currentFuelLevel}
                 size="small"
                 sx={{
                   '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } },
@@ -851,29 +863,8 @@ const VehicleForm = () => {
                 }}
               />
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, fontSize: { xs: '0.5rem', sm: '0.65rem' } }}>
-                Current fuel level: {fuelPercentage.toFixed(0)}% of capacity
+                Current fuel level: {fuelPercentage === null ? 'Not available' : `${fuelPercentage.toFixed(0)}% of capacity`}
               </Typography>
-            </Grid>
-
-            <Grid size={{ xs: 12, md: 4 }}>
-              <TextField
-                fullWidth
-                label="Virtual Consumption (L/100km)"
-                name="virtualConsumption"
-                type="number"
-                value={formData.virtualConsumption}
-                onChange={handleChange}
-                size="small"
-                helperText="Based on refills and month-end confirmations"
-                sx={{
-                  '& .MuiInputLabel-root': { fontSize: { xs: '0.65rem', sm: '0.75rem' } },
-                  '& .MuiInputBase-root': { fontSize: { xs: '0.7rem', sm: '0.8rem' }, borderRadius: '8px' },
-                }}
-                InputProps={{
-                  startAdornment: <InputAdornment position="start"><TrendingUpIcon sx={{ fontSize: { xs: '0.8rem', sm: '1rem' }, color: '#6B7280' }} /></InputAdornment>,
-                  endAdornment: <InputAdornment position="end" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' } }}>L/100km</InputAdornment>,
-                }}
-              />
             </Grid>
 
             {/* Service Information Section */}

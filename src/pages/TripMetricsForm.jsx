@@ -327,7 +327,7 @@ const TripMetricsForm = ({
 
   const saveMetrics = async () => {
     if (!tripId) {
-      setError("Cannot save metrics: Trip ID is missing.");
+      setError("Select a trip before saving metrics.");
       return;
     }
     

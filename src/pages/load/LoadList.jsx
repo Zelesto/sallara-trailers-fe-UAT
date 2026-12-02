@@ -512,7 +512,7 @@ const LoadList = () => {
       const response = await loadService.recalculateAllDistances();
       if (response?.success) {
         setSuccessMessage(
-          `Batch recalculation started (Job ID: ${response.jobId}). Refresh shortly to see updated distances.`
+          'Batch distance recalculation started. Refresh shortly to see updated distances.'
         );
         setTimeout(() => loadLoads(), 3000);
       } else {

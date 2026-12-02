@@ -113,25 +113,9 @@ export const leaveService = {
       if (data?.content && Array.isArray(data.content)) {
         return data.content.map(leave => toCamelCase(leave));
       }
-      return data || [];
+      throw new Error('The leave service returned an invalid response.');
     } catch (error) {
       console.error('❌ Error fetching leave requests:', error);
-      if (error.response?.status === 404) {
-        return [];
-      }
-      if (error.response?.status === 500) {
-        console.warn('⚠️ Backend endpoint not implemented yet, returning mock data');
-        return [
-          { 
-            id: 1, 
-            type: 'ANNUAL', 
-            startDate: new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0], 
-            endDate: new Date(Date.now() + 86400000 * 10).toISOString().split('T')[0], 
-            status: 'PENDING', 
-            reason: 'Family vacation' 
-          },
-        ];
-      }
       throw error;
     }
   },
@@ -204,10 +188,13 @@ cancelLeave: async (leaveId) => {
       if (Array.isArray(data)) {
         return data.map(balance => toCamelCase(balance));
       }
-      return data || [];
+      if (data?.content && Array.isArray(data.content)) {
+        return data.content.map(balance => toCamelCase(balance));
+      }
+      throw new Error('The leave balance service returned an invalid response.');
     } catch (error) {
       console.error('❌ Error fetching leave balances:', error);
-      return [];
+      throw error;
     }
   },
 };

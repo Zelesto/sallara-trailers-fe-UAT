@@ -1,5 +1,5 @@
 // src/pages/finance/FinanceDashboard.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Box,
@@ -15,6 +15,7 @@ import {
   Paper,
   IconButton,
   Tooltip,
+  Alert,
 } from '@mui/material';
 import {
   AccountBalance,
@@ -23,40 +24,36 @@ import {
   ArrowUpward,
   ArrowDownward,
   Add,
-  TrendingUp,
-  TrendingDown,
   AccountBalanceWallet,
   Paid,
   MoneyOff,
   Refresh,
 } from '@mui/icons-material';
-import { useEnums } from '../../contexts/EnumContext';
+import accountService from '../../services/account';
+import expenseService from '../../services/expense';
+import invoiceService from '../../services/invoice';
 
 // Import enums
 import {
-  ACCOUNT_TYPE_OPTIONS,
   PAYMENT_STATUS_OPTIONS,
-  getDisplayName,
-  getColor,
-  getColorBg,
 } from '../../constants';
 
 const FinanceDashboard = () => {
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(false);
-  const { getAccountTypeOptions } = useEnums();
-
-  // Mock data - you'll replace with API calls
-  const summaryData = {
-    totalAccounts: 15,
-    activeAccounts: 12,
-    totalBalance: 245678.90,
-    receivable: 123456.78,
-    payable: 98765.43,
-    pendingInvoices: 8,
-    overdueInvoices: 3,
-    monthlyExpenses: 45678.90,
-  };
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [summaryData, setSummaryData] = useState({
+    totalAccounts: 0,
+    activeAccounts: 0,
+    totalBalance: 0,
+    receivable: 0,
+    payable: 0,
+    pendingInvoices: 0,
+    overdueInvoices: 0,
+    monthlyExpenses: 0,
+  });
+  const [recentActivity, setRecentActivity] = useState([]);
+  const [upcomingPayments, setUpcomingPayments] = useState([]);
 
   const quickActions = [
     {
@@ -89,21 +86,101 @@ const FinanceDashboard = () => {
     },
   ];
 
-  const recentActivity = [
-    { id: 1, type: 'invoice', description: 'Invoice #INV-2024-001 created', amount: 15000, date: '2024-01-15', status: 'paid' },
-    { id: 2, type: 'expense', description: 'Fuel purchase - Truck #TRK-001', amount: -2500, date: '2024-01-14', status: 'pending' },
-    { id: 3, type: 'payment', description: 'Payment received from ABC Logistics', amount: 8000, date: '2024-01-13', status: 'completed' },
-    { id: 4, type: 'account', description: 'New vendor account added', amount: 0, date: '2024-01-12', status: 'active' },
-  ];
+  useEffect(() => {
+    let active = true;
+
+    const loadFinanceData = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const [accounts, invoicePage, invoiceStats, expenses] = await Promise.all([
+          accountService.getAllAccounts(),
+          invoiceService.getAllInvoices({ page: 0, size: 50, sort: 'invoiceDate,desc' }),
+          invoiceService.getInvoiceStats(),
+          expenseService.getAllExpenses(),
+        ]);
+        if (!Array.isArray(accounts) || !Array.isArray(invoicePage.content) || !Array.isArray(expenses)) {
+          throw new Error('The finance service returned an invalid response.');
+        }
+
+        const amount = (value) => {
+          const parsed = Number(value);
+          return Number.isFinite(parsed) ? parsed : 0;
+        };
+        const activeAccounts = accounts.filter((account) => String(account.status || '').toUpperCase() === 'ACTIVE');
+        const currentMonth = new Date().toISOString().slice(0, 7);
+        const pendingExpenses = expenses.filter((expense) => {
+          const status = String(expense.approvalStatus || expense.status || '').toUpperCase();
+          return !['PAID', 'CANCELLED', 'REJECTED'].includes(status);
+        });
+        const monthlyExpenses = expenses
+          .filter((expense) => String(expense.expenseDate || '').startsWith(currentMonth))
+          .reduce((sum, expense) => sum + amount(expense.amount), 0);
+
+        const activity = [
+          ...invoicePage.content.map((invoice) => ({
+            id: `invoice-${invoice.id}`,
+            type: 'invoice',
+            description: `${invoice.invoiceNumber || 'Invoice'}${invoice.customerName ? ` - ${invoice.customerName}` : ''}`,
+            amount: amount(invoice.totalAmount),
+            date: invoice.invoiceDate || invoice.createdAt,
+            status: invoice.status || 'UNKNOWN',
+          })),
+          ...expenses.map((expense) => ({
+            id: `expense-${expense.id}`,
+            type: 'expense',
+            description: `${expense.expenseNumber || 'Expense'}${expense.description ? ` - ${expense.description}` : ''}`,
+            amount: -amount(expense.amount),
+            date: expense.expenseDate || expense.createdAt,
+            status: expense.approvalStatus || expense.status || 'UNKNOWN',
+          })),
+        ].sort((left, right) => new Date(right.date || 0) - new Date(left.date || 0)).slice(0, 8);
+
+        if (active) {
+          setSummaryData({
+            totalAccounts: accounts.length,
+            activeAccounts: activeAccounts.length,
+            totalBalance: activeAccounts.reduce((sum, account) => sum + amount(account.balance), 0),
+            receivable: amount(invoiceStats.totalOutstanding),
+            payable: pendingExpenses.reduce((sum, expense) => sum + amount(expense.amount), 0),
+            pendingInvoices: amount(invoiceStats.pendingCount) + amount(invoiceStats.sentCount),
+            overdueInvoices: amount(invoiceStats.overdueCount),
+            monthlyExpenses,
+          });
+          setRecentActivity(activity);
+          setUpcomingPayments(pendingExpenses
+            .slice()
+            .sort((left, right) => new Date(right.expenseDate || 0) - new Date(left.expenseDate || 0))
+            .slice(0, 3));
+        }
+      } catch (requestError) {
+        if (active) setError(requestError.response?.data?.message || requestError.message || 'Unable to load finance data.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    loadFinanceData();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const formatCurrency = (value) => new Intl.NumberFormat('en-ZA', {
+    style: 'currency',
+    currency: 'ZAR',
+    maximumFractionDigits: 2,
+  }).format(Number(value) || 0);
 
   // Helper to get status display
   const getStatusDisplay = (status) => {
-    const option = PAYMENT_STATUS_OPTIONS.find(s => s.value === status.toUpperCase());
-    return option?.label || status;
+    const normalizedStatus = String(status || 'UNKNOWN').toUpperCase();
+    const option = PAYMENT_STATUS_OPTIONS.find(s => s.value === normalizedStatus);
+    return option?.label || normalizedStatus;
   };
 
   const getStatusColor = (status) => {
-    const option = PAYMENT_STATUS_OPTIONS.find(s => s.value === status.toUpperCase());
+    const option = PAYMENT_STATUS_OPTIONS.find(s => s.value === String(status || 'UNKNOWN').toUpperCase());
     return option?.color || 'default';
   };
 
@@ -124,6 +201,8 @@ const FinanceDashboard = () => {
           </Button>
         </Stack>
       </Box>
+      {loading && <LinearProgress sx={{ mb: 2 }} />}
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {/* Main Action Cards - "You Pay Me" & "I Pay You" */}
       <Grid container spacing={3} sx={{ mb: 4 }}>
@@ -161,7 +240,7 @@ const FinanceDashboard = () => {
                 Accounts Receivable
               </Typography>
               <Typography variant="h4" color="success.main" fontWeight={700}>
-                ${summaryData.receivable.toLocaleString()}
+                {formatCurrency(summaryData.receivable)}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                 Amounts owed to you
@@ -204,7 +283,7 @@ const FinanceDashboard = () => {
                 Accounts Payable
               </Typography>
               <Typography variant="h4" color="error.main" fontWeight={700}>
-                ${summaryData.payable.toLocaleString()}
+                {formatCurrency(summaryData.payable)}
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                 Amounts you owe
@@ -223,14 +302,11 @@ const FinanceDashboard = () => {
                 Total Balance
               </Typography>
               <Typography variant="h5" fontWeight={600}>
-                ${summaryData.totalBalance.toLocaleString()}
+                {formatCurrency(summaryData.totalBalance)}
               </Typography>
-              <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
-                <TrendingUp color="success" sx={{ mr: 0.5 }} />
-                <Typography variant="body2" color="success.main">
-                  +12.5% from last month
-                </Typography>
-              </Box>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                Across active accounts
+              </Typography>
             </CardContent>
           </Card>
         </Grid>
@@ -246,7 +322,7 @@ const FinanceDashboard = () => {
               </Typography>
               <LinearProgress
                 variant="determinate"
-                value={(summaryData.activeAccounts / summaryData.totalAccounts) * 100}
+                value={summaryData.totalAccounts ? (summaryData.activeAccounts / summaryData.totalAccounts) * 100 : 0}
                 sx={{ mt: 1 }}
               />
             </CardContent>
@@ -276,14 +352,11 @@ const FinanceDashboard = () => {
                 Monthly Expenses
               </Typography>
               <Typography variant="h5" fontWeight={600}>
-                ${summaryData.monthlyExpenses.toLocaleString()}
+                {formatCurrency(summaryData.monthlyExpenses)}
               </Typography>
-              <Box sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
-                <TrendingDown color="error" sx={{ mr: 0.5 }} />
-                <Typography variant="body2" color="error.main">
-                  -3.2% from last month
-                </Typography>
-              </Box>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                Current calendar month
+              </Typography>
             </CardContent>
           </Card>
         </Grid>
@@ -335,6 +408,9 @@ const FinanceDashboard = () => {
                 </Button>
               </Box>
               <Stack spacing={2}>
+                {recentActivity.length === 0 && (
+                  <Typography color="text.secondary">No finance activity is available.</Typography>
+                )}
                 {recentActivity.map((activity) => (
                   <Box key={activity.id} sx={{ display: 'flex', alignItems: 'center', p: 1 }}>
                     <Box sx={{ mr: 2 }}>
@@ -357,7 +433,7 @@ const FinanceDashboard = () => {
                         fontWeight={600}
                         color={activity.amount > 0 ? 'success.main' : activity.amount < 0 ? 'error.main' : 'text.primary'}
                       >
-                        {activity.amount !== 0 ? `$${Math.abs(activity.amount).toLocaleString()}` : '-'}
+                        {activity.amount !== 0 ? formatCurrency(Math.abs(activity.amount)) : '-'}
                       </Typography>
                       <Chip
                         label={getStatusDisplay(activity.status)}
@@ -376,43 +452,24 @@ const FinanceDashboard = () => {
         <Grid item xs={12} md={4}>
           <Card>
             <CardContent>
-              <Typography variant="h6" gutterBottom>
-                Upcoming Payments
-              </Typography>
+              <Typography variant="h6" gutterBottom>Pending Expenses</Typography>
               <Stack spacing={2}>
-                <Box sx={{ p: 2, bgcolor: 'grey.50', borderRadius: 1 }}>
-                  <Typography variant="body2" fontWeight={600}>
-                    Fuel Supplier Invoice
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Due: Jan 20, 2024
-                  </Typography>
-                  <Typography variant="body2" fontWeight={600} color="error.main" sx={{ mt: 1 }}>
-                    $8,500.00
-                  </Typography>
-                </Box>
-                <Box sx={{ p: 2, bgcolor: 'grey.50', borderRadius: 1 }}>
-                  <Typography variant="body2" fontWeight={600}>
-                    Maintenance Service
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Due: Jan 25, 2024
-                  </Typography>
-                  <Typography variant="body2" fontWeight={600} color="error.main" sx={{ mt: 1 }}>
-                    $3,200.00
-                  </Typography>
-                </Box>
-                <Box sx={{ p: 2, bgcolor: 'grey.50', borderRadius: 1 }}>
-                  <Typography variant="body2" fontWeight={600}>
-                    Insurance Premium
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Due: Jan 31, 2024
-                  </Typography>
-                  <Typography variant="body2" fontWeight={600} color="error.main" sx={{ mt: 1 }}>
-                    $12,000.00
-                  </Typography>
-                </Box>
+                {upcomingPayments.length === 0 && (
+                  <Typography color="text.secondary">No pending expenses are recorded.</Typography>
+                )}
+                {upcomingPayments.map((expense) => (
+                  <Box key={expense.id} sx={{ p: 2, bgcolor: 'grey.50', borderRadius: 1 }}>
+                    <Typography variant="body2" fontWeight={600}>
+                      {expense.expenseNumber || expense.description || 'Expense'}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      Recorded: {expense.expenseDate || 'Date not provided'}
+                    </Typography>
+                    <Typography variant="body2" fontWeight={600} color="error.main" sx={{ mt: 1 }}>
+                      {formatCurrency(expense.amount)}
+                    </Typography>
+                  </Box>
+                ))}
               </Stack>
             </CardContent>
           </Card>

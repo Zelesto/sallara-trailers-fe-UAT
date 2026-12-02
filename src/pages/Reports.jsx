@@ -476,7 +476,7 @@ const FuelReportsTab = ({ onPreview, onDownload, setError }) => {
                 <MenuItem value="" sx={{ fontSize: '0.8rem' }}>All Vehicles</MenuItem>
                 {vehicles.map((v) => (
                   <MenuItem key={v.id} value={v.id} sx={{ fontSize: '0.8rem' }}>
-                    {v.registrationNumber || v.regNumber || `Vehicle #${v.id}`}
+                    {v.registrationNumber || v.regNumber || 'Vehicle details unavailable'}
                   </MenuItem>
                 ))}
               </Select>

@@ -99,30 +99,10 @@ getMaintenanceSchedule: async (vehicleId) => {
     if (Array.isArray(data)) {
       return data;
     }
-    return data || [];
+    if (Array.isArray(data?.data)) return data.data;
+    throw new Error('The maintenance service returned an invalid response.');
   } catch (error) {
-    console.warn('⚠️ Maintenance endpoint not available, returning mock data');
-    // Return mock data when backend is not ready
-    return [
-      {
-        id: 1,
-        type: 'Oil Change',
-        date: '2024-06-15',
-        odometer: 45000,
-        cost: 2500,
-        status: 'COMPLETED',
-        notes: 'Full synthetic oil change',
-      },
-      {
-        id: 2,
-        type: 'Brake Service',
-        date: '2024-07-20',
-        odometer: 52000,
-        cost: 3800,
-        status: 'SCHEDULED',
-        notes: 'Replaced brake pads and discs',
-      },
-    ];
+    throw handleApiError(error, `Fetching maintenance schedule for vehicle ${vehicleId}`);
   }
 },
 

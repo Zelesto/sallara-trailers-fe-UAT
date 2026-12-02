@@ -337,7 +337,7 @@ const ScanPOD = () => {
                     loading={loadingTrips}
                     getOptionLabel={(option) => {
                       if (typeof option === 'string') return option;
-                      return `${option.tripNumber || option.id} - ${option.customerName || option.customer?.name || 'N/A'}`;
+                      return `${option.tripNumber || 'Trip details unavailable'} - ${option.customerName || option.customer?.name || 'N/A'}`;
                     }}
                     value={selectedTrip}
                     onChange={handleTripSelect}
@@ -362,7 +362,7 @@ const ScanPOD = () => {
                       <li {...props}>
                         <Box>
                           <Typography variant="body2" fontWeight={500} sx={{ fontSize: '0.8rem' }}>
-                            {option.tripNumber || `Trip #${option.id}`}
+                            {option.tripNumber || 'Trip details unavailable'}
                           </Typography>
                           <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
                             Customer: {option.customerName || option.customer?.name || 'N/A'} |

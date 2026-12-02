@@ -124,46 +124,45 @@ const UserList = () => {
   };
 
   const columns = [
-    { 
-      field: 'id', 
-      headerName: 'ID', 
-      flex: 0.5,
-      minWidth: 50,
-      renderCell: (params) => (
-        <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-          #{params.value}
-        </Typography>
-      )
+    {
+      field: 'firstName',
+      headerName: 'Name',
+      flex: 1.2,
+      minWidth: 120,
+      renderCell: (params) => {
+        const name = [params.row.firstName, params.row.lastName].filter(Boolean).join(' ') || 'Name missing';
+        return (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Box
+              sx={{
+                width: 28,
+                height: 28,
+                borderRadius: '50%',
+                bgcolor: 'secondary.main',
+                color: 'white',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '0.65rem',
+                fontWeight: 600,
+                flexShrink: 0,
+              }}
+            >
+              {name.charAt(0).toUpperCase()}
+            </Box>
+            <Typography variant="body2" fontWeight={500} sx={{ fontSize: '0.75rem' }}>
+              {name}
+            </Typography>
+          </Box>
+        );
+      },
     },
     {
       field: 'username',
       headerName: 'Username',
       flex: 1,
       minWidth: 120,
-      renderCell: (params) => (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Box
-            sx={{
-              width: 28,
-              height: 28,
-              borderRadius: '50%',
-              bgcolor: 'secondary.main',
-              color: 'white',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '0.65rem',
-              fontWeight: 600,
-              flexShrink: 0,
-            }}
-          >
-            {params.value?.charAt(0)?.toUpperCase() || 'U'}
-          </Box>
-          <Typography variant="body2" fontWeight={500} sx={{ fontSize: '0.75rem' }}>
-            {params.value || 'N/A'}
-          </Typography>
-        </Box>
-      ),
+      renderCell: (params) => params.value || 'N/A',
     },
     {
       field: 'email',

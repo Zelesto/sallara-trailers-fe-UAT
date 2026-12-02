@@ -197,10 +197,10 @@ const driverLabel = (d) => {
   if (name) {
     return license ? `${name} — ${license}${statusTag}` : `${name}${statusTag}`;
   }
-  // No name — do NOT show email. Prefer license, then phone, then id.
+  // No name — do NOT show email. Prefer license, then phone.
   if (license) return `Driver (License: ${license})${statusTag}`;
   if (phone) return `Driver (${phone})${statusTag}`;
-  return `Driver #${d?.id ?? '?'}${statusTag}`;
+  return `Driver details unavailable${statusTag}`;
 };
 
 /**
@@ -210,9 +210,10 @@ const driverLabel = (d) => {
 const driverHasName = (d) => personName(d) !== '';
 
 const vehicleLabel = (v) => {
-  const reg = v?.registrationNumber || v?.registration || `Vehicle #${v?.id}`;
   const desc = [v?.make, v?.model].filter(Boolean).join(' ');
-  return desc ? `${reg} — ${desc}` : reg;
+  const reg = v?.registrationNumber || v?.registration;
+  if (reg && desc) return `${reg} — ${desc}`;
+  return reg || desc || 'Vehicle details unavailable';
 };
 
 const NUMERIC_FIELDS = {

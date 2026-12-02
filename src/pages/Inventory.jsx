@@ -201,7 +201,6 @@ const InventoryItemRow = ({ item, onView, onEdit, onDelete, locations, onIssue, 
           <Avatar sx={{ width: 24, height: 24, fontSize: '0.6rem', bgcolor: 'primary.light' }}>{item.name?.charAt(0) || 'I'}</Avatar>
           <Box>
             <Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>{item.name}</Typography>
-            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.55rem' }}>ID: {item.id}</Typography>
           </Box>
         </Stack>
       </TableCell>
@@ -257,15 +256,15 @@ const VehicleIssueRow = ({ issue, onView, onEdit, onDelete, onReturn, onSwap, ve
   const sc = (s) => ({ RETURNED: 'success', PARTIALLY_RETURNED: 'warning' }[s] || 'info');
   const v = vehicles?.find(x => x.id === issue.vehicleId);
   const d = drivers?.find(x => x.id === issue.driverId);
-  const vehLabel = !v ? 'Unknown' : (v.registrationNumber || v.regNumber || `Vehicle #${v.id}`);
-  const drvLabel = !d ? 'Unknown' : (d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || `Driver #${d.id}`);
+  const vehLabel = v?.registrationNumber || v?.regNumber || issue.vehicleRegistration || 'Vehicle details unavailable';
+  const drvLabel = d?.fullName || `${d?.firstName || ''} ${d?.lastName || ''}`.trim() || issue.driverName || 'Driver details unavailable';
   const first = issue.items?.[0];
   const itemName = first?.itemName || inventoryItems?.find(i => i.id === first?.itemId)?.name || 'Unknown Item';
   const date = resolveIssueDate(issue);
 
   return (
     <TableRow hover>
-      <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>{issue.issueNumber || `Issue #${issue.id}`}</Typography></TableCell>
+      <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>{issue.issueNumber || 'Issue number unavailable'}</Typography></TableCell>
       <TableCell sx={{ py: 0.75 }}><Stack direction="row" alignItems="center" spacing={0.5}><DirectionsCar sx={{ fontSize: '0.8rem', color: 'text.secondary' }} /><Typography sx={{ fontSize: '0.7rem', fontWeight: 500 }}>{vehLabel}</Typography></Stack></TableCell>
       <TableCell sx={{ py: 0.75 }}><Stack direction="row" alignItems="center" spacing={0.5}><Person sx={{ fontSize: '0.8rem', color: 'text.secondary' }} /><Typography sx={{ fontSize: '0.7rem', fontWeight: 500 }}>{drvLabel}</Typography></Stack></TableCell>
       <TableCell sx={{ py: 0.75 }}>
@@ -296,14 +295,14 @@ const DriverIssueRow = ({ issue, onView, onEdit, onDelete, onReturn, onSwap, dri
   if (!issue) return null;
   const sc = (s) => ({ RETURNED: 'success', PARTIALLY_RETURNED: 'warning' }[s] || 'info');
   const d = drivers?.find(x => x.id === issue.driverId);
-  const drvLabel = !d ? 'Unknown' : (d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || `Driver #${d.id}`);
+  const drvLabel = d?.fullName || `${d?.firstName || ''} ${d?.lastName || ''}`.trim() || issue.driverName || 'Driver details unavailable';
   const first = issue.items?.[0];
   const itemName = first?.itemName || inventoryItems?.find(i => i.id === first?.itemId)?.name || 'Unknown Item';
   const date = resolveIssueDate(issue);
 
   return (
     <TableRow hover>
-      <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>{issue.issueNumber || `Issue #${issue.id}`}</Typography></TableCell>
+      <TableCell sx={{ py: 0.75 }}><Typography sx={{ fontSize: '0.75rem', fontWeight: 500 }}>{issue.issueNumber || 'Issue number unavailable'}</Typography></TableCell>
       <TableCell sx={{ py: 0.75 }}><Stack direction="row" alignItems="center" spacing={0.5}><Person sx={{ fontSize: '0.8rem', color: 'text.secondary' }} /><Typography sx={{ fontSize: '0.7rem', fontWeight: 500 }}>{drvLabel}</Typography></Stack></TableCell>
       <TableCell sx={{ py: 0.75 }}>
         <Typography sx={{ fontSize: '0.7rem' }}>{itemName}</Typography>
@@ -577,7 +576,7 @@ const Inventory = () => {
 
     return {
       ...d,
-      fullName: resolvedName || `Driver #${d.id}`,   // last-resort fallback
+      fullName: resolvedName || 'Driver details unavailable',
     };
   }));
 } else {
@@ -709,8 +708,8 @@ setLoadingDrivers(false);
         await inventoryService.updateInventoryItem(selectedItem.id, payload);
         showSuccess(`Item "${payload.name}" updated`);
       } else {
-        const created = await inventoryService.createInventoryItem(payload);
-        showSuccess(`Item "${payload.name}" created. ${created?.id ? `ID=${created.id}` : ''} If the list still shows empty, the backend list endpoint is filtering it out — run Diagnostics.`);
+        await inventoryService.createInventoryItem(payload);
+        showSuccess(`Item "${payload.name}" created. If the list still shows empty, refresh the inventory list or run Diagnostics.`);
       }
       setShowAddDialog(false);
       await reload();
@@ -1591,7 +1590,7 @@ setLoadingDrivers(false);
 
         {/* Issue Details */}
         <Dialog open={showIssueDetailsDialog} onClose={() => setShowIssueDetailsDialog(false)} maxWidth="md" fullWidth>
-          <DialogTitle>{selectedIssue?.issueNumber || `Issue #${selectedIssue?.id}`}</DialogTitle>
+          <DialogTitle>{selectedIssue?.issueNumber || 'Issue details'}</DialogTitle>
           <DialogContent>
             {selectedIssue && (<>
               <Typography variant="caption" color="text.secondary">Issue Date</Typography>
@@ -1604,7 +1603,7 @@ setLoadingDrivers(false);
                 </TableRow></TableHead>
                 <TableBody>{selectedIssue.items?.map((it, i) => (
                   <TableRow key={i}>
-                    <TableCell sx={{ fontSize: '0.75rem' }}>{it.itemName || inventoryItems.find(x => x.id === it.itemId)?.name || `#${it.itemId}`}</TableCell>
+                    <TableCell sx={{ fontSize: '0.75rem' }}>{it.itemName || inventoryItems.find(x => x.id === it.itemId)?.name || 'Item details unavailable'}</TableCell>
                     <TableCell sx={{ fontSize: '0.75rem' }}>{it.quantityIssued ?? it.quantity ?? 0}</TableCell>
                     <TableCell sx={{ fontSize: '0.75rem' }}>{it.condition || '-'}</TableCell>
                   </TableRow>
@@ -1629,12 +1628,12 @@ setLoadingDrivers(false);
                 <TextField label="Issue Date & Time" type="datetime-local" value={issueFormData.issueDate} onChange={e => setIssueFormData(p => ({ ...p, issueDate: e.target.value }))} fullWidth size="small" InputLabelProps={{ shrink: true }} />
                 <FormControl fullWidth size="small"><InputLabel>Vehicle</InputLabel>
                   <Select value={issueFormData.vehicleId} onChange={e => setIssueFormData(p => ({ ...p, vehicleId: e.target.value }))} label="Vehicle">
-                    {vehicles.map(v => <MenuItem key={v.id} value={v.id}>{v.registrationNumber || `#${v.id}`}</MenuItem>)}
+                    {vehicles.map(v => <MenuItem key={v.id} value={v.id}>{v.registrationNumber || v.regNumber || 'Vehicle details unavailable'}</MenuItem>)}
                   </Select>
                 </FormControl>
                 <FormControl fullWidth size="small"><InputLabel>Driver</InputLabel>
                   <Select value={issueFormData.driverId} onChange={e => setIssueFormData(p => ({ ...p, driverId: e.target.value }))} label="Driver">
-                    {drivers.map(d => <MenuItem key={d.id} value={d.id}>{d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || `#${d.id}`}</MenuItem>)}
+                    {drivers.map(d => <MenuItem key={d.id} value={d.id}>{d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || 'Driver details unavailable'}</MenuItem>)}
                   </Select>
                 </FormControl>
                 <TextField label="Quantity" type="number" value={issueFormData.quantity} onChange={e => setIssueFormData(p => ({ ...p, quantity: e.target.value }))} fullWidth size="small" />
@@ -1661,7 +1660,7 @@ setLoadingDrivers(false);
                 <TextField label="Issue Date & Time" type="datetime-local" value={driverIssueFormData.issueDate} onChange={e => setDriverIssueFormData(p => ({ ...p, issueDate: e.target.value }))} fullWidth size="small" InputLabelProps={{ shrink: true }} />
                 <FormControl fullWidth size="small"><InputLabel>Driver</InputLabel>
                   <Select value={driverIssueFormData.driverId} onChange={e => setDriverIssueFormData(p => ({ ...p, driverId: e.target.value }))} label="Driver">
-                    {drivers.map(d => <MenuItem key={d.id} value={d.id}>{d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || `#${d.id}`}</MenuItem>)}
+                    {drivers.map(d => <MenuItem key={d.id} value={d.id}>{d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || 'Driver details unavailable'}</MenuItem>)}
                   </Select>
                 </FormControl>
                 <TextField label="Quantity" type="number" value={driverIssueFormData.quantity} onChange={e => setDriverIssueFormData(p => ({ ...p, quantity: e.target.value }))} fullWidth size="small" />

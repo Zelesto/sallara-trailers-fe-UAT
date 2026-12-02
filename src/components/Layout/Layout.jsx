@@ -304,7 +304,7 @@ const menuSections = [
     items: [
       { text: 'Users', icon: <People sx={{ color: '#6B7280' }} />, path: '/users' },
       { text: 'System Settings', icon: <Settings sx={{ color: '#6B7280' }} />, path: '/settings' },
-      { text: 'Logs & Audits', icon: <Timeline sx={{ color: '#6B7280' }} />, path: '/logs' },
+      { text: 'Logs & Audits', icon: <Timeline sx={{ color: '#6B7280' }} />, path: '/logs', roles: ['SUPER_ADMIN'] },
     ],
   },
 ];
@@ -321,7 +321,11 @@ const MainLayout = () => {
   
   const [tripModalOpen, setTripModalOpen] = useState(false);
   
-  const { user, logout } = useAuth();
+  const { user, logout, hasRole } = useAuth();
+  const displayName = [user?.firstName, user?.lastName].filter(Boolean).join(' ')
+    || user?.username
+    || user?.email
+    || 'User';
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const isSmallScreen = useMediaQuery(theme.breakpoints.down('sm'));
@@ -539,6 +543,7 @@ const MainLayout = () => {
                 <Collapse in={expandedSections[index]} timeout="auto" unmountOnExit>
                   <List disablePadding>
                     {section.items.map((item) => {
+                      if (item.roles && !item.roles.some(hasRole)) return null;
                       const isSelected = location.pathname === item.path ||
                                         (item.path !== '/dashboard' && location.pathname.startsWith(item.path)) ||
                                         (item.subItems && item.subItems.some(sub =>
@@ -738,7 +743,7 @@ const MainLayout = () => {
               }}
               onClick={handleUserMenuOpen}
             >
-              {user?.username?.charAt(0).toUpperCase() || <Person />}
+              {displayName.charAt(0).toUpperCase() || <Person />}
             </Avatar>
 
             <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -748,7 +753,7 @@ const MainLayout = () => {
                 noWrap
                 sx={{ fontSize: '0.8rem', color: '#111827' }}
               >
-                {user?.username}
+                {displayName}
               </Typography>
 
               <Typography
@@ -762,7 +767,7 @@ const MainLayout = () => {
             </Box>
           </Stack>
         ) : (
-          <Tooltip title={user?.username || "User Profile"} placement="right" arrow>
+          <Tooltip title={displayName || "User Profile"} placement="right" arrow>
             <ListItemButton
               onClick={handleUserMenuOpen}
               sx={{
@@ -781,7 +786,7 @@ const MainLayout = () => {
                   fontWeight: 600,
                 }}
               >
-                {user?.username?.charAt(0).toUpperCase() || <Person />}
+                {displayName.charAt(0).toUpperCase() || <Person />}
               </Avatar>
             </ListItemButton>
           </Tooltip>

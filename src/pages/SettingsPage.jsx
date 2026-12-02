@@ -81,7 +81,7 @@ const UserItem = ({ user, onDelete }) => {
         </Box>
         <Box>
           <Typography variant="body2" fontWeight="600" sx={{ fontSize: '0.8rem' }}>
-            {user?.username || user?.firstName || 'Unknown User'}
+            {[user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.username || user?.email || 'Name missing'}
           </Typography>
           <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
             {user?.email || 'No email'}

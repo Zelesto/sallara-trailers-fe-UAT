@@ -90,30 +90,10 @@ export const certificateService = {
     if (Array.isArray(data)) {
       return data;
     }
-    return data || [];
+    if (Array.isArray(data?.data)) return data.data;
+    throw new Error('The certificate service returned an invalid response.');
   } catch (error) {
-    console.warn('⚠️ Certificate endpoint not available, returning mock data');
-    // Return mock data when backend is not ready
-    return [
-      { 
-        id: 1, 
-        name: 'Roadworthy Certificate', 
-        number: 'RWC-2024-001', 
-        issueDate: '2024-01-15', 
-        expiryDate: '2025-01-15', 
-        status: 'ACTIVE', 
-        type: 'roadworthy' 
-      },
-      { 
-        id: 2, 
-        name: 'Operating Permit', 
-        number: 'OP-2024-045', 
-        issueDate: '2024-02-01', 
-        expiryDate: '2024-12-31', 
-        status: 'ACTIVE', 
-        type: 'permit' 
-      },
-    ];
+    throw handleApiError(error, `Fetching certificates for vehicle ${vehicleId}`);
   }
 },
 

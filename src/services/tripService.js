@@ -1056,7 +1056,7 @@ export const tripService = {
         return response.data.content;
       }
       
-      return [];
+      throw new Error('Unexpected response while fetching trips for vehicle.');
     } catch (error) {
       console.error(`Error fetching trips for vehicle ${vehicleId}:`, error);
       throw error;

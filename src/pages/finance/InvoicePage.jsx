@@ -115,7 +115,10 @@ const InvoicePage = () => {
     } catch { return null; }
   })();
 
-  const currentUserName = user?.username || user?.email || user?.name || 'user';
+  const currentUserName = [user?.firstName, user?.lastName].filter(Boolean).join(' ')
+    || user?.username
+    || user?.email
+    || 'user';
 
   const [tabValue, setTabValue] = useState(0);
   const [invoices, setInvoices] = useState([]);
@@ -450,10 +453,7 @@ const InvoicePage = () => {
   if (loadId === '' || loadId === null || loadId === undefined) return;
 
   if (!currentUserId) {
-    setBillingError(
-      'Cannot recalculate billing — user ID unknown. ' +
-      'AuthContext.user.id is not populated.'
-    );
+    setBillingError('Your user profile is unavailable. Refresh your session before recalculating billing.');
     return;
   }
 
@@ -489,7 +489,7 @@ const InvoicePage = () => {
     return;
   }
   if (!currentUserId) {
-    setBillingError('Cannot generate invoice — user ID unknown.');
+    setBillingError('Your user profile is unavailable. Refresh your session before generating an invoice.');
     return;
   }
 
@@ -687,7 +687,7 @@ const InvoicePage = () => {
                       {customers.length === 0 && <MenuItem disabled value=""><em>No customers available</em></MenuItem>}
                       {customers.map(c => (
                         <MenuItem key={c.id} value={c.id}>
-                          {c.name || c.customerName || `Customer #${c.id}`}{c.email ? ` (${c.email})` : ''}
+                          {c.name || c.customerName || 'Customer details unavailable'}{c.email ? ` (${c.email})` : ''}
                         </MenuItem>
                       ))}
                     </Select>

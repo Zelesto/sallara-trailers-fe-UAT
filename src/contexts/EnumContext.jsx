@@ -2,7 +2,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 
-// Import all hardcoded enums from constants
+// Import application-domain enum options from constants
 import {
   // Trip enums
   TRIP_STATUS_OPTIONS,
@@ -54,6 +54,14 @@ import {
   getColor,
   toOptions,
 } from '../constants';
+import api from '../services/api';
+
+const readListResponse = (response, endpoint) => {
+  const data = response.data?.data ?? response.data;
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.content)) return data.content;
+  throw new Error(`The ${endpoint} service returned an invalid response.`);
+};
 
 const EnumContext = createContext();
 
@@ -69,11 +77,9 @@ export const EnumProvider = ({ children }) => {
   const { isAuthenticated, loading: authLoading } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [isReady, setIsReady] = useState(true); // Always ready with hardcoded enums
+  const [isReady, setIsReady] = useState(false);
 
-  // No need to fetch enums from API - using hardcoded values
-
-  // All getters return hardcoded options immediately
+  // Domain enum options are defined in the application constants.
   const getTripStatusOptions = useCallback(() => TRIP_STATUS_OPTIONS, []);
   const getTripTypeOptions = useCallback(() => TRIP_TYPE_OPTIONS, []);
   const getApprovalStatusOptions = useCallback(() => APPROVAL_STATUS_OPTIONS, []);
@@ -108,15 +114,58 @@ export const EnumProvider = ({ children }) => {
   const getCustomerTypeOptions = useCallback(() => CUSTOMER_TYPE_OPTIONS, []);
   const getIndustryOptions = useCallback(() => INDUSTRY_OPTIONS, []);
   
-  // Driver and vehicle options (these might come from API or be empty)
+  // Driver and vehicle records are loaded from the API.
   const [drivers, setDrivers] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [supervisors, setSupervisors] = useState([]);
 
+  useEffect(() => {
+    const authenticated = typeof isAuthenticated === 'function' ? isAuthenticated() : Boolean(isAuthenticated);
+    if (authLoading) return undefined;
+    if (!authenticated) {
+      setDrivers([]);
+      setVehicles([]);
+      setSupervisors([]);
+      setError(null);
+      setIsReady(false);
+      setLoading(false);
+      return undefined;
+    }
+
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setIsReady(false);
+
+    Promise.all([
+      api.get('/drivers').then((response) => readListResponse(response, '/drivers')),
+      api.get('/vehicles').then((response) => readListResponse(response, '/vehicles')),
+    ])
+      .then(([driverData, vehicleData]) => {
+        if (!active) return;
+        setDrivers(driverData);
+        setVehicles(vehicleData);
+        setIsReady(true);
+      })
+      .catch((requestError) => {
+        if (!active) return;
+        setError(requestError.response?.data?.message || requestError.message || 'Failed to load driver and vehicle options.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authLoading, isAuthenticated]);
+
   const getDriverOptions = useCallback(() => 
     drivers.map(d => ({
       value: d.id,
-      label: d.fullName || d.name || `Driver ${d.id}`,
+      label: d.fullName || d.name
+        || [d.firstName || d.first_name, d.lastName || d.last_name].filter(Boolean).join(' ')
+        || 'Driver details unavailable',
       ...d
     })), [drivers]
   );
@@ -124,7 +173,7 @@ export const EnumProvider = ({ children }) => {
   const getVehicleOptions = useCallback(() => 
     vehicles.map(v => ({
       value: v.id,
-      label: v.registrationNumber || `Vehicle ${v.id}`,
+      label: v.registrationNumber || v.registration_number || v.regNumber || 'Vehicle details unavailable',
       ...v
     })), [vehicles]
   );
@@ -132,19 +181,34 @@ export const EnumProvider = ({ children }) => {
   const getSupervisorOptions = useCallback(() => 
     supervisors.map(s => ({
       value: s.id,
-      label: s.fullName || s.name || `Supervisor ${s.id}`,
+      label: s.fullName || s.name || 'Supervisor details unavailable',
       ...s
     })), [supervisors]
   );
 
-  // Refresh (just reloads from hardcoded values)
+  // Enum constants are domain choices; people and vehicles are loaded from the API.
   const refreshEnums = useCallback(() => {
-    console.log('📦 EnumProvider: Refreshing hardcoded enums');
-    return Promise.resolve();
-  }, []);
+    const authenticated = typeof isAuthenticated === 'function' ? isAuthenticated() : Boolean(isAuthenticated);
+    if (!authenticated) return Promise.resolve();
+    setLoading(true);
+    setError(null);
+    return Promise.all([
+      api.get('/drivers'),
+      api.get('/vehicles'),
+    ]).then(([driverResponse, vehicleResponse]) => {
+      const driverData = readListResponse(driverResponse, '/drivers');
+      const vehicleData = readListResponse(vehicleResponse, '/vehicles');
+      setDrivers(driverData);
+      setVehicles(vehicleData);
+      setIsReady(true);
+    }).catch((requestError) => {
+      setError(requestError.response?.data?.message || requestError.message || 'Failed to refresh driver and vehicle options.');
+      throw requestError;
+    }).finally(() => setLoading(false));
+  }, [isAuthenticated]);
 
   const value = {
-    // Hardcoded enums
+    // Application-domain enum options
     tripStatuses: TRIP_STATUS_OPTIONS,
     tripTypes: TRIP_TYPE_OPTIONS,
     approvalStatuses: APPROVAL_STATUS_OPTIONS,

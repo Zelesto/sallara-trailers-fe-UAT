@@ -346,12 +346,6 @@ const DriverForm = () => {
               <StatusChip status={formData.status} />
             </Stack>
             <Stack direction="row" spacing={1}>
-              <Chip
-                label={`ID: #${id}`}
-                size="small"
-                variant="outlined"
-                sx={{ fontSize: '0.7rem' }}
-              />
               {formData.licenseNumber && (
                 <Chip
                   label={`License: ${formData.licenseNumber}`}

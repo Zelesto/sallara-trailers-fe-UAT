@@ -518,7 +518,7 @@ const Billing = () => {
                       <TableRow key={invoice.id} hover>
                         <TableCell sx={{ fontSize: '0.75rem', py: 1 }}>
                           <Typography fontWeight="600" sx={{ fontSize: '0.75rem', color: '#4F46E5' }}>
-                            {invoice.invoiceNumber || `INV-${invoice.id}`}
+                            {invoice.invoiceNumber || 'Invoice number unavailable'}
                           </Typography>
                         </TableCell>
                         <TableCell sx={{ fontSize: '0.75rem' }}>{formatDate(invoice.invoiceDate)}</TableCell>

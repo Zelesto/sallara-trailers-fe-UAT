@@ -1,78 +1,136 @@
-// src/components/Layout/EnhancedBreadcrumbs.jsx
 import React from 'react';
 import { Breadcrumbs as MuiBreadcrumbs, Link, Typography, Box } from '@mui/material';
 import { Home, NavigateNext } from '@mui/icons-material';
-import { useLocation, Link as RouterLink, useParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import driverService from '../../services/driver';
-import userService from '../../services/user';
+import api from '../../services/api';
+
+const isOpaqueIdentifier = (value) => /^\d+$/.test(value)
+  || /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+
+const resolveEntity = (segments) => {
+  const first = segments[0];
+  const second = segments[1];
+  const third = segments[2];
+
+  if (['drivers', 'driverManagement'].includes(first)) {
+    return { type: 'driver', id: second, index: 1, endpoint: '/drivers/' };
+  }
+  if (first === 'users') {
+    return { type: 'user', id: second, index: 1, endpoint: '/users/' };
+  }
+  if (['vehicles', 'vehicleManagement'].includes(first)) {
+    return { type: 'vehicle', id: second, index: 1, endpoint: '/vehicles/' };
+  }
+  if (first === 'trips') {
+    return { type: 'trip', id: second, index: 1, endpoint: '/trips/' };
+  }
+  if (first === 'customers') {
+    return { type: 'customer', id: second, index: 1, endpoint: '/customers/' };
+  }
+  if (first === 'loads') {
+    return { type: 'load', id: second, index: 1, endpoint: '/loads/' };
+  }
+  if (first === 'fuel' && second === 'slips') {
+    const relatedType = ['driver', 'vehicle', 'trip'].includes(third) ? third : 'fuelSlip';
+    const idIndex = relatedType === 'fuelSlip' ? 2 : 3;
+    const endpoints = {
+      driver: '/drivers/',
+      vehicle: '/vehicles/',
+      trip: '/trips/',
+      fuelSlip: '/fuel/slips/',
+    };
+    return { type: relatedType, id: segments[idIndex], index: idIndex, endpoint: endpoints[relatedType] };
+  }
+  if (first === 'pods') {
+    const isTripPath = second === 'trip';
+    return {
+      type: isTripPath ? 'trip' : 'pod',
+      id: segments[isTripPath ? 2 : 1],
+      index: isTripPath ? 2 : 1,
+      endpoint: isTripPath ? '/trips/' : '/pods/',
+    };
+  }
+  if (first === 'finance' && ['accounts', 'expenses', 'invoices'].includes(second)) {
+    const endpoint = { accounts: '/accounts/', expenses: '/expenses/', invoices: '/invoices/' }[second];
+    return { type: second.slice(0, -1), id: third, index: 2, endpoint };
+  }
+  if (first === 'inventory' && second === 'movements') {
+    return { type: 'movement', id: third, index: 2, endpoint: '/inventory/movements/' };
+  }
+  return null;
+};
+
+const getReadableName = (type, response) => {
+  const data = response?.data ?? response;
+  const fullName = [data?.firstName, data?.lastName].filter(Boolean).join(' ');
+  const names = {
+    driver: fullName || data?.fullName || data?.name,
+    user: fullName || data?.username || data?.email,
+    vehicle: data?.registrationNumber || data?.vehicleRegistration || data?.fleetNumber,
+    trip: data?.tripNumber || data?.referenceNumber
+      || [data?.originLocation, data?.destinationLocation].filter(Boolean).join(' to '),
+    customer: data?.customerName || data?.name || data?.companyName || data?.customerCode,
+    load: data?.loadNumber || data?.referenceNumber,
+    fuelSlip: data?.slipNumber || data?.referenceNumber || data?.invoiceNumber,
+    pod: data?.podNumber || data?.referenceNumber || data?.documentNumber,
+    account: data?.accountName || data?.accountNumber || data?.name,
+    expense: data?.expenseNumber || data?.referenceNumber || data?.description,
+    invoice: data?.invoiceNumber || data?.referenceNumber,
+    movement: data?.referenceNumber || data?.transactionNumber || data?.itemName,
+  };
+  return names[type] || '';
+};
+
+const breadcrumbLabels = {
+  dashboard: 'Dashboard',
+  me: 'My Profile',
+  users: 'User Management',
+  drivers: 'Drivers',
+  driverManagement: 'Driver Management',
+  vehicles: 'Vehicles',
+  vehicleManagement: 'Vehicle Management',
+  customers: 'Customers',
+  loads: 'Loads',
+  trips: 'Trips',
+  fuel: 'Fuel Management',
+  slips: 'Fuel Slips',
+  pods: 'Proof of Delivery',
+  inventory: 'Inventory',
+  movements: 'Stock Movements',
+  finance: 'Finance',
+  accounts: 'Accounts',
+  expenses: 'Expenses',
+  invoices: 'Invoices',
+  new: 'Add New',
+  edit: 'Edit',
+  settings: 'Settings',
+  reports: 'Reports & Analytics',
+  roles: 'Roles & Permissions',
+  billing: 'Billing & Invoices',
+  audit: 'Logs & Audits',
+  logs: 'Logs & Audits',
+  locations: 'Locations',
+  details: 'Details',
+};
 
 const EnhancedBreadcrumbs = () => {
   const location = useLocation();
-  const params = useParams();
-  const pathnames = location.pathname.split('/').filter((x) => x);
-
-  // Fetch driver details if we're on a driver detail/edit page
-  const { data: driver } = useQuery({
-    queryKey: ['driver', params.id],
-    queryFn: () => driverService.getDriverById(params.id),
-    enabled: pathnames.includes('drivers') && params.id && !pathnames.includes('new'),
+  const segments = location.pathname.split('/').filter(Boolean);
+  const entity = resolveEntity(segments);
+  const shouldFetchEntity = entity?.id && isOpaqueIdentifier(entity.id);
+  const { data: entityData } = useQuery({
+    queryKey: ['breadcrumbEntity', entity?.type, entity?.id],
+    queryFn: async () => {
+      const response = await api.get(`${entity.endpoint}${encodeURIComponent(entity.id)}`);
+      return response.data;
+    },
+    enabled: Boolean(shouldFetchEntity),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
   });
 
-  // Fetch user details if we're on a user detail page
-  const { data: user } = useQuery({
-    queryKey: ['user', params.id],
-    queryFn: () => userService.getUserById(params.id),
-    enabled: pathnames.includes('users') && params.id && !pathnames.includes('drivers'),
-  });
-
-  // Special mapping for certain paths
-  const getBreadcrumbName = (path, index, fullPathnames) => {
-    // Handle dynamic titles
-    if (path === params.id) {
-      if (fullPathnames.includes('drivers') && driver) {
-        return `${driver.firstName} ${driver.lastName}`;
-      }
-      if (fullPathnames.includes('users') && user) {
-        return user.username || user.email;
-      }
-    }
-
-    const breadcrumbMap = {
-      'dashboard': 'Dashboard',
-      'me': 'My Profile',
-      'users': 'User Management',
-      'drivers': 'Drivers',
-      'new': 'Add New',
-      'edit': 'Edit',
-      'settings': 'Settings',
-      'trips': 'Trips',
-      'fuel': 'Fuel Management',
-      'inventory': 'Inventory',
-      'finance': 'Finance',
-      'reports': 'Reports & Analytics',
-      'roles': 'Roles & Permissions',
-      'billing': 'Billing & Invoices',
-      'audit': 'Logs & Audits',
-      'locations': 'Locations',
-      'details': 'Details',
-    };
-
-    const name = breadcrumbMap[path] || path.charAt(0).toUpperCase() + path.slice(1);
-
-    // Replace underscores with spaces
-    return name.replace(/_/g, ' ');
-  };
-
-  // Check if current breadcrumb is active (last one)
-  const isLast = (index) => {
-    return index === pathnames.length - 1;
-  };
-
-  // Don't show breadcrumbs on login page
-  if (location.pathname === '/login') {
-    return null;
-  }
+  if (location.pathname === '/login') return null;
 
   return (
     <Box sx={{ mb: 3, px: 1 }}>
@@ -80,10 +138,7 @@ const EnhancedBreadcrumbs = () => {
         separator={<NavigateNext fontSize="small" />}
         aria-label="breadcrumb"
         sx={{
-          '& .MuiBreadcrumbs-ol': {
-            flexWrap: 'nowrap',
-            overflow: 'hidden',
-          },
+          '& .MuiBreadcrumbs-ol': { flexWrap: 'nowrap', overflow: 'hidden' },
           '& .MuiBreadcrumbs-li': {
             maxWidth: '200px',
             overflow: 'hidden',
@@ -92,7 +147,6 @@ const EnhancedBreadcrumbs = () => {
           },
         }}
       >
-        {/* Home link */}
         <Link
           component={RouterLink}
           to="/dashboard"
@@ -101,39 +155,34 @@ const EnhancedBreadcrumbs = () => {
             alignItems: 'center',
             color: 'text.secondary',
             textDecoration: 'none',
-            '&:hover': {
-              color: 'primary.main',
-              textDecoration: 'underline',
-            },
+            '&:hover': { color: 'primary.main', textDecoration: 'underline' },
           }}
         >
           <Home sx={{ mr: 0.5, fontSize: '1rem' }} />
           Home
         </Link>
 
-        {/* Generate breadcrumbs */}
-        {pathnames.map((value, index) => {
-          const to = `/${pathnames.slice(0, index + 1).join('/')}`;
-          const breadcrumbName = getBreadcrumbName(value, index, pathnames);
+        {segments.map((segment, index) => {
+          const to = `/${segments.slice(0, index + 1).join('/')}`;
+          const isEntityId = entity?.index === index && isOpaqueIdentifier(segment);
+          let name = breadcrumbLabels[segment] || segment.replace(/_/g, ' ');
 
-          // Don't show ID numbers as breadcrumbs
-          if (!isNaN(value) && value.length > 3) {
+          if (isEntityId) {
+            name = getReadableName(entity.type, entityData) || 'Details';
+          } else if (entity?.type === 'load' && index === entity.index) {
+            name = `Load ${segment}`;
+          } else if (isOpaqueIdentifier(segment)) {
             return null;
           }
 
-          return isLast(index) ? (
+          return index === segments.length - 1 ? (
             <Typography
               key={to}
               color="text.primary"
-              sx={{
-                fontWeight: 600,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-              title={breadcrumbName}
+              sx={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              title={name}
             >
-              {breadcrumbName}
+              {name}
             </Typography>
           ) : (
             <Link
@@ -146,14 +195,11 @@ const EnhancedBreadcrumbs = () => {
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
-                '&:hover': {
-                  color: 'primary.main',
-                  textDecoration: 'underline',
-                },
+                '&:hover': { color: 'primary.main', textDecoration: 'underline' },
               }}
-              title={breadcrumbName}
+              title={name}
             >
-              {breadcrumbName}
+              {name}
             </Link>
           );
         })}

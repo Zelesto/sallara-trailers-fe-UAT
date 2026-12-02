@@ -29,6 +29,7 @@ import {
   Person as PersonIcon,
 } from '@mui/icons-material';
 import driverService from '../services/driverService';
+import vehicleService from '../services/vehicleService';
 
 // Compact Info Item Component
 const InfoItem = ({ label, value, icon: Icon, color = 'primary', isChip = false }) => (
@@ -89,6 +90,7 @@ const DriverDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [driver, setDriver] = useState(null);
+  const [assignedVehicleName, setAssignedVehicleName] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -101,6 +103,18 @@ const DriverDetails = () => {
     try {
       const data = await driverService.getDriverById(id);
       setDriver(data);
+      const vehicleId = data.assignedVehicleId || data.assigned_vehicle_id;
+      if (vehicleId) {
+        try {
+          const vehicle = await vehicleService.getVehicleById(vehicleId);
+          setAssignedVehicleName(vehicle?.registrationNumber || vehicle?.registration || 'Vehicle details unavailable');
+        } catch (vehicleError) {
+          console.error('Error loading assigned vehicle:', vehicleError);
+          setAssignedVehicleName('Vehicle details unavailable');
+        }
+      } else {
+        setAssignedVehicleName('');
+      }
       setError(null);
     } catch (err) {
       setError('Failed to load driver details');
@@ -242,9 +256,6 @@ const DriverDetails = () => {
                 </Typography>
                 {getStatusChip(driver.status)}
               </Stack>
-              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
-                Driver ID: #{driver.id}
-              </Typography>
             </Box>
           </Stack>
         </CardContent>
@@ -286,7 +297,7 @@ const DriverDetails = () => {
               <Grid item xs={12} md={4}>
                 <InfoItem 
                   label="Assigned Vehicle" 
-                  value={driver.vehicleId ? `Vehicle #${driver.vehicleId}` : 'Not Assigned'} 
+                  value={assignedVehicleName || 'Not Assigned'}
                   icon={CarIcon} 
                   color="info" 
                 />

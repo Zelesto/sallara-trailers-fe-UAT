@@ -154,7 +154,7 @@ const TripList = () => {
         <Table>
           <TableHead>
             <TableRow>
-              <TableCell>Trip ID</TableCell>
+              <TableCell>Trip Number</TableCell>
               <TableCell>Vehicle</TableCell>
               <TableCell>Driver</TableCell>
               <TableCell>Route</TableCell>
@@ -168,10 +168,10 @@ const TripList = () => {
               .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
               .map((trip) => (
                 <TableRow key={trip.id}>
-                  <TableCell>{trip.tripNumber}</TableCell>
-                  <TableCell>{trip.vehicle?.registrationNumber}</TableCell>
-                  <TableCell>{trip.driver?.name}</TableCell>
-                  <TableCell>{`${trip.startLocation} → ${trip.endLocation}`}</TableCell>
+                  <TableCell>{trip.tripNumber || 'Trip number unavailable'}</TableCell>
+                  <TableCell>{trip.vehicle?.registrationNumber || trip.vehicleRegistration || 'Vehicle details unavailable'}</TableCell>
+                  <TableCell>{trip.driver?.name || [trip.driver?.firstName, trip.driver?.lastName].filter(Boolean).join(' ') || trip.driverName || 'Driver details unavailable'}</TableCell>
+                  <TableCell>{`${trip.startLocation || 'Origin unavailable'} → ${trip.endLocation || 'Destination unavailable'}`}</TableCell>
                   <TableCell>{new Date(trip.startDate).toLocaleDateString()}</TableCell>
                   <TableCell>
                     <Chip
@@ -373,7 +373,7 @@ const TripList = () => {
         <Table>
           <TableHead>
             <TableRow>
-              <TableCell>Trip ID</TableCell>
+              <TableCell>Trip Number</TableCell>
               <TableCell>Vehicle</TableCell>
               <TableCell>Driver</TableCell>
               <TableCell>Route</TableCell>
@@ -387,10 +387,10 @@ const TripList = () => {
               .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
               .map((trip) => (
                 <TableRow key={trip.id}>
-                  <TableCell>{trip.tripNumber}</TableCell>
-                  <TableCell>{trip.vehicle?.registrationNumber}</TableCell>
-                  <TableCell>{trip.driver?.name}</TableCell>
-                  <TableCell>{`${trip.startLocation} → ${trip.endLocation}`}</TableCell>
+                  <TableCell>{trip.tripNumber || 'Trip number unavailable'}</TableCell>
+                  <TableCell>{trip.vehicle?.registrationNumber || trip.vehicleRegistration || 'Vehicle details unavailable'}</TableCell>
+                  <TableCell>{trip.driver?.name || [trip.driver?.firstName, trip.driver?.lastName].filter(Boolean).join(' ') || trip.driverName || 'Driver details unavailable'}</TableCell>
+                  <TableCell>{`${trip.startLocation || 'Origin unavailable'} → ${trip.endLocation || 'Destination unavailable'}`}</TableCell>
                   <TableCell>{new Date(trip.startDate).toLocaleDateString()}</TableCell>
                   <TableCell>
                     <Chip

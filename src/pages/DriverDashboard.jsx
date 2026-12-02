@@ -951,7 +951,7 @@ const TripsTab = ({ trips, loading }) => {
   }
 
   const getTripNumber = (trip) => {
-    return trip.tripNumber || trip.id || trip.tripId || `#${trip.id}`;
+    return trip.tripNumber || 'Trip number unavailable';
   };
 
   const getRouteDisplay = (trip) => {
@@ -1064,6 +1064,7 @@ const TripsTab = ({ trips, loading }) => {
 // ============================================================
 const LeaveTab = ({ 
   leaveData, 
+  leaveBalanceData,
   loading, 
   onRequestLeave, 
   onCancelLeave,
@@ -1078,32 +1079,16 @@ const LeaveTab = ({
     notes: '',
   });
 
-  const calculateBalances = (data) => {
-    const balances = { annual: 21, sick: 10, study: 5, unpaid: 0 };
-    const used = { annual: 0, sick: 0, study: 0, unpaid: 0 };
-    
-    data?.forEach(leave => {
-      const type = leave.leaveType?.name || leave.leaveType?.type || leave.type;
-      if (type && (leave.status === 'APPROVED' || leave.status === 'approved')) {
-        const days = Math.ceil(
-          (new Date(leave.endDate) - new Date(leave.startDate)) / (1000 * 60 * 60 * 24)
-        ) + 1;
-        const key = type.toLowerCase();
-        if (used[key] !== undefined) {
-          used[key] += days;
-        }
-      }
-    });
-    
-    return {
-      annual: { total: balances.annual, used: used.annual, remaining: Math.max(0, balances.annual - used.annual) },
-      sick: { total: balances.sick, used: used.sick, remaining: Math.max(0, balances.sick - used.sick) },
-      study: { total: balances.study, used: used.study, remaining: Math.max(0, balances.study - used.study) },
-      unpaid: { total: balances.unpaid, used: used.unpaid, remaining: Math.max(0, balances.unpaid - used.unpaid) },
-    };
-  };
-
-  const leaveBalances = calculateBalances(leaveData);
+  const leaveBalances = (leaveBalanceData || []).reduce((result, balance) => {
+    const type = balance.leaveType?.name || balance.leaveType?.type || balance.type;
+    if (!type) return result;
+    const key = String(type).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const total = Number(balance.totalDays ?? balance.total ?? 0);
+    const used = Number(balance.usedDays ?? balance.used ?? 0);
+    const remaining = Number(balance.remainingDays ?? balance.remaining ?? Math.max(0, total - used));
+    result[key] = { total, used, remaining };
+    return result;
+  }, {});
 
   const handleRequestLeave = () => {
     onRequestLeave(newLeave);
@@ -1167,6 +1152,9 @@ const LeaveTab = ({
       <Typography variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: '0.75rem', sm: '0.85rem' }, mb: 2 }}>
         Leave Balances
       </Typography>
+      {Object.keys(leaveBalances).length === 0 && (
+        <Alert severity="info" sx={{ mb: 2 }}>No leave balances are available for this driver.</Alert>
+      )}
       <Grid container spacing={{ xs: 1.5, sm: 2 }} sx={{ mb: 3 }}>
         {Object.entries(leaveBalances).map(([key, balance]) => (
           <Grid size={{ xs: 6, sm: 3 }} key={key}>
@@ -2076,7 +2064,7 @@ const DocumentsTab = ({ driverId }) => {
 
     const driverIdNum = parseInt(driverId, 10);
     if (isNaN(driverIdNum) || driverIdNum <= 0) {
-      setError(`Invalid driver ID: ${driverId}`);
+      setError('Unable to load driver information.');
       return;
     }
 
@@ -2524,6 +2512,7 @@ const DriverDashboard = () => {
   const [notifications, setNotifications] = useState([]);
   const [timesheetData, setTimesheetData] = useState([]);
   const [leaveData, setLeaveData] = useState([]);
+  const [leaveBalanceData, setLeaveBalanceData] = useState([]);
   const [trips, setTrips] = useState([]);
   const [punchStatus, setPunchStatus] = useState('CLOCKED_OUT');
   const [punchLoading, setPunchLoading] = useState(false);
@@ -2539,7 +2528,7 @@ const DriverDashboard = () => {
       fetchLeaveData(id);
       fetchTrips(id);
     } else {
-      setError('No driver ID provided');
+      setError('Driver details were not provided. Return to the driver list and select a driver.');
       setLoading(false);
     }
   }, [id]);
@@ -2700,6 +2689,7 @@ const DriverDashboard = () => {
     } catch (err) {
       console.error('Error fetching timesheet data:', err);
       setTimesheetData([]);
+      setError('Unable to load timesheet records. Please try again.');
     }
   };
 
@@ -2711,11 +2701,17 @@ const DriverDashboard = () => {
         return;
       }
       
-      const requests = await leaveService.getLeaveRequests(idNum);
+      const [requests, balances] = await Promise.all([
+        leaveService.getLeaveRequests(idNum),
+        leaveService.getLeaveBalances(idNum),
+      ]);
       setLeaveData(requests || []);
+      setLeaveBalanceData(balances || []);
     } catch (err) {
       console.error('Error fetching leave data:', err);
       setLeaveData([]);
+      setLeaveBalanceData([]);
+      setError('Unable to load leave requests and balances. Please try again.');
     }
   };
 
@@ -2795,7 +2791,7 @@ const DriverDashboard = () => {
     try {
       const driverId = parseInt(id, 10);
       if (isNaN(driverId)) {
-        throw new Error('Invalid driver ID');
+        throw new Error('Driver details are unavailable. Please return to the driver list and try again.');
       }
 
       const punchData = {
@@ -2875,7 +2871,7 @@ const DriverDashboard = () => {
     try {
       const driverId = parseInt(id, 10);
       if (isNaN(driverId)) {
-        throw new Error('Invalid driver ID');
+        throw new Error('Driver details are unavailable. Please return to the driver list and try again.');
       }
 
       const leaveTypeMap = {
@@ -3213,6 +3209,7 @@ const DriverDashboard = () => {
           {activeTab === 2 && (
             <LeaveTab
               leaveData={leaveData}
+              leaveBalanceData={leaveBalanceData}
               loading={loading}
               onRequestLeave={handleRequestLeave}
               onCancelLeave={handleCancelLeave}

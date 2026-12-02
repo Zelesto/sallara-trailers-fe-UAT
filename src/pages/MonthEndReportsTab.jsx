@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   CircularProgress,
@@ -18,6 +19,7 @@ import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { Download,  Visibility } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
 import { reportService } from '../services/reportService';
+import api from '../services/api';
 
 const SECTION_LABELS = {
   inventory: 'Inventory',
@@ -60,6 +62,27 @@ const printHtml = (html) => {
   printWindow.document.close();
 };
 
+const normalizeOptions = (payload) => {
+  const data = payload?.data ?? payload;
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.content)) return data.content;
+  if (Array.isArray(data?.data)) return data.data;
+  throw new Error('Entity lookup returned an invalid response.');
+};
+
+const optionLabel = (option, type) => {
+  if (type === 'driver') {
+    return [option.firstName || option.first_name, option.lastName || option.last_name].filter(Boolean).join(' ')
+      || option.fullName || option.name || option.licenseNumber || option.license_number || 'Driver details unavailable';
+  }
+  if (type === 'vehicle') {
+    return option.registrationNumber || option.registration_number || option.regNumber || option.fleetNumber || 'Vehicle details unavailable';
+  }
+  if (type === 'trip') return option.tripNumber || option.trip_number || option.referenceNumber || 'Trip details unavailable';
+  if (type === 'customer') return option.name || option.customerName || option.customer_name || option.customerCode || 'Customer details unavailable';
+  return option.name || option.locationName || option.code || 'Location details unavailable';
+};
+
 const MonthEndReportsTab = ({ onPreview, setError, showSuccess, busy }) => {
   const { user } = useAuth();
   const roles = useMemo(() => roleNames(user), [user]);
@@ -91,6 +114,50 @@ const MonthEndReportsTab = ({ onPreview, setError, showSuccess, busy }) => {
     finalized: '',
   });
   const [downloading, setDownloading] = useState(false);
+  const [entityOptions, setEntityOptions] = useState({
+    drivers: [],
+    vehicles: [],
+    trips: [],
+    customers: [],
+    locations: [],
+  });
+  const [lookupError, setLookupError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const endpoints = {
+      drivers: '/drivers',
+      vehicles: '/vehicles',
+      trips: '/trips',
+      customers: '/customers',
+      locations: '/inventory/locations',
+    };
+
+    Promise.all(Object.entries(endpoints).map(async ([key, endpoint]) => {
+      try {
+        const response = await api.get(endpoint);
+        return [key, normalizeOptions(response.data), null];
+      } catch (error) {
+        return [key, [], error];
+      }
+    })).then((results) => {
+      if (!active) return;
+      const options = {};
+      const failedLookups = [];
+      results.forEach(([key, values, lookupFailure]) => {
+        options[key] = values;
+        if (lookupFailure) failedLookups.push(key);
+      });
+      setEntityOptions(options);
+      setLookupError(failedLookups.length
+        ? `Some entity filters could not be loaded: ${failedLookups.join(', ')}.`
+        : '');
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleFilterChange = (key) => (event) => {
     setFilters((current) => ({ ...current, [key]: event.target.value }));
@@ -154,6 +221,16 @@ const MonthEndReportsTab = ({ onPreview, setError, showSuccess, busy }) => {
   const canFilterByDriver = !roles.has('DRIVER')
     || roles.has('SUPER_ADMIN') || roles.has('MANAGER') || roles.has('DISPATCHER');
   const sectionFilter = (...sections) => sections.includes(section);
+  const entityFilter = (key, options, label, filterKey) => (
+    <Autocomplete
+      options={options}
+      value={options.find((option) => String(option.id) === String(filters[filterKey])) || null}
+      getOptionLabel={(option) => optionLabel(option, key)}
+      isOptionEqualToValue={(option, value) => String(option.id) === String(value.id)}
+      onChange={(_, option) => setFilters((current) => ({ ...current, [filterKey]: option?.id ?? '' }))}
+      renderInput={(params) => <TextField {...params} fullWidth size="small" label={label} />}
+    />
+  );
 
   return (
     <Box>
@@ -174,6 +251,7 @@ const MonthEndReportsTab = ({ onPreview, setError, showSuccess, busy }) => {
               slotProps={{ textField: { fullWidth: true, size: 'small' } }}
             />
           </Grid>
+          {lookupError && <Grid item xs={12}><Alert severity="warning">{lookupError}</Alert></Grid>}
           <Grid item xs={12} sm={6} md={3}>
             <DatePicker
               label="To"
@@ -243,42 +321,42 @@ const MonthEndReportsTab = ({ onPreview, setError, showSuccess, busy }) => {
           )}
           {section !== 'all' && canFilterByDriver && sectionFilter('expenses', 'fuel', 'trips', 'driver-hours') && (
             <Grid item xs={12} sm={6} md={3}>
-              <TextField fullWidth size="small" type="number" label="Driver ID" value={filters.driverId} onChange={handleFilterChange('driverId')} />
+              {entityFilter('driver', entityOptions.drivers, 'Driver', 'driverId')}
             </Grid>
           )}
           {sectionFilter('expenses', 'fuel', 'trips') && (
             <Grid item xs={12} sm={6} md={3}>
-              <TextField fullWidth size="small" type="number" label="Vehicle ID" value={filters.vehicleId} onChange={handleFilterChange('vehicleId')} />
+              {entityFilter('vehicle', entityOptions.vehicles, 'Vehicle', 'vehicleId')}
             </Grid>
           )}
-          {sectionFilter('expenses', 'fuel') && (
+          {sectionFilter('expenses', 'fuel', 'trips') && (
             <Grid item xs={12} sm={6} md={3}>
-              <TextField fullWidth size="small" type="number" label="Trip ID" value={filters.tripId} onChange={handleFilterChange('tripId')} />
+              {entityFilter('trip', entityOptions.trips, 'Trip', 'tripId')}
             </Grid>
           )}
           {section === 'all' && (
             <>
               {canFilterByDriver && (
                 <Grid item xs={12} sm={6} md={3}>
-                  <TextField fullWidth size="small" type="number" label="Driver ID" value={filters.driverId} onChange={handleFilterChange('driverId')} />
+                  {entityFilter('driver', entityOptions.drivers, 'Driver', 'driverId')}
                 </Grid>
               )}
               <Grid item xs={12} sm={6} md={3}>
-                <TextField fullWidth size="small" type="number" label="Vehicle ID" value={filters.vehicleId} onChange={handleFilterChange('vehicleId')} />
+                {entityFilter('vehicle', entityOptions.vehicles, 'Vehicle', 'vehicleId')}
               </Grid>
               <Grid item xs={12} sm={6} md={3}>
-                <TextField fullWidth size="small" type="number" label="Trip ID" value={filters.tripId} onChange={handleFilterChange('tripId')} />
+                {entityFilter('trip', entityOptions.trips, 'Trip', 'tripId')}
               </Grid>
             </>
           )}
           {section === 'trips' && (
             <Grid item xs={12} sm={6} md={3}>
-              <TextField fullWidth size="small" type="number" label="Customer ID" value={filters.customerId} onChange={handleFilterChange('customerId')} />
+              {entityFilter('customer', entityOptions.customers, 'Customer', 'customerId')}
             </Grid>
           )}
           {section === 'inventory' && (
             <Grid item xs={12} sm={6} md={3}>
-              <TextField fullWidth size="small" type="number" label="Inventory location ID" value={filters.locationId} onChange={handleFilterChange('locationId')} />
+              {entityFilter('location', entityOptions.locations, 'Inventory location', 'locationId')}
             </Grid>
           )}
           {section === 'driver-hours' && (

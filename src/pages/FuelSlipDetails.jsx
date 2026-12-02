@@ -125,7 +125,7 @@ const FuelSlipDetails = () => {
     if (id) {
       fetchSlipDetails();
     } else {
-      setError('No fuel slip ID provided');
+      setError('Fuel slip details were not provided. Return to the fuel slips list and select a record.');
       setLoading(false);
     }
   }, [id]);
@@ -250,7 +250,7 @@ const FuelSlipDetails = () => {
         </DialogTitle>
         <DialogContent>
           <DialogContentText sx={{ fontSize: '0.9rem' }}>
-            Are you sure you want to delete fuel slip #{slip.slipNumber || slip.id}? 
+            Are you sure you want to delete fuel slip {slip.slipNumber || 'this record'}?
             This action cannot be undone.
           </DialogContentText>
         </DialogContent>
@@ -282,7 +282,7 @@ const FuelSlipDetails = () => {
               Fuel Slip Details
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
-              #{slip.slipNumber || slip.id} • {slip.transactionDate ? new Date(slip.transactionDate).toLocaleDateString() : 'N/A'}
+              {slip.slipNumber || 'Fuel slip'} • {slip.transactionDate ? new Date(slip.transactionDate).toLocaleDateString() : 'N/A'}
             </Typography>
           </Box>
         </Stack>
@@ -403,13 +403,13 @@ const FuelSlipDetails = () => {
           <Stack spacing={1.5}>
             <InfoItem
               label="Driver"
-              value={`${slip.driverName || 'N/A'} (ID: ${slip.driverId || 'N/A'})`}
+              value={slip.driverName || 'Driver details unavailable'}
               icon={Person}
               color="secondary"
             />
             <InfoItem
               label="Vehicle"
-              value={`${slipRegistration(slip) || 'N/A'} (ID: ${slip.vehicleId || 'N/A'})`}
+              value={slipRegistration(slip) || 'Vehicle details unavailable'}
               icon={DirectionsCar}
               color="info"
             />

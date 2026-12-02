@@ -8,12 +8,14 @@ const invoiceService = {
       const response = await api.get('/invoices', { params });
       console.log('📋 Invoice service response:', response);
       
-      const payload = unwrapSingleApiResponse(response, { content: [], totalElements: 0, totalPages: 0 });
-      return payload && typeof payload === 'object' && 'content' in payload ? payload : { content: unwrapApiResponse(payload, []), totalElements: unwrapApiResponse(payload, []).length, totalPages: 1 };
+      const payload = unwrapSingleApiResponse(response);
+      if (!payload || !Array.isArray(payload.content)) {
+        throw new Error('The invoice service returned an invalid response.');
+      }
+      return payload;
     } catch (error) {
       console.error('❌ Invoice service error:', error);
-      // Return empty array structure instead of throwing
-      return { content: [], totalElements: 0, totalPages: 0 };
+      throw error;
     }
   },
 
@@ -86,20 +88,14 @@ const invoiceService = {
   getInvoiceStats: async () => {
     try {
       const response = await api.get('/invoices/stats');
-      return unwrapSingleApiResponse(response, {
-        totalInvoices: 0,
-        overdueCount: 0,
-        totalPaid: 0,
-        totalOutstanding: 0
-      });
+      const stats = unwrapSingleApiResponse(response);
+      if (!stats || typeof stats !== 'object') {
+        throw new Error('The invoice statistics service returned an invalid response.');
+      }
+      return stats;
     } catch (error) {
       console.error('Error fetching invoice stats:', error);
-      return {
-        totalInvoices: 0,
-        overdueCount: 0,
-        totalPaid: 0,
-        totalOutstanding: 0
-      };
+      throw error;
     }
   },
 
@@ -107,10 +103,12 @@ const invoiceService = {
   getInvoicesByCustomer: async (customerId) => {
     try {
       const response = await api.get(`/invoices/customer/${customerId}`);
-      return unwrapApiResponse(response, []);
+      const invoices = unwrapApiResponse(response, null);
+      if (!Array.isArray(invoices)) throw new Error('The invoice service returned an invalid response.');
+      return invoices;
     } catch (error) {
       console.error(`Error fetching invoices for customer ${customerId}:`, error);
-      return [];
+      throw error;
     }
   },
 
@@ -118,10 +116,12 @@ const invoiceService = {
   getOverdueInvoices: async () => {
     try {
       const response = await api.get('/invoices/overdue');
-      return unwrapApiResponse(response, []);
+      const invoices = unwrapApiResponse(response, null);
+      if (!Array.isArray(invoices)) throw new Error('The invoice service returned an invalid response.');
+      return invoices;
     } catch (error) {
       console.error('Error fetching overdue invoices:', error);
-      return [];
+      throw error;
     }
   },
 };

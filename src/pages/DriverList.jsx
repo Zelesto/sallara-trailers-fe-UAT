@@ -213,16 +213,6 @@ const DriverList = () => {
 
   const columns = [
     {
-      field: 'id',
-      headerName: 'ID',
-      width: isMobile ? 50 : 70,
-      renderCell: (params) => (
-        <Typography variant="body2" color="text.secondary" sx={{ fontSize: { xs: '0.6rem', sm: '0.7rem' }, fontWeight: 500 }}>
-          #{params.value}
-        </Typography>
-      ),
-    },
-    {
       field: 'fullName',
       headerName: 'Driver',
       flex: 1.3,
@@ -246,7 +236,6 @@ const DriverList = () => {
               {params.row.firstName} {params.row.lastName}
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.5rem', sm: '0.6rem' }, display: 'flex', alignItems: 'center', gap: 0.5 }}>
-              <span>ID: {params.row.id}</span>
               {params.row.licenseNumber && (
                 <>
                   <span>•</span>

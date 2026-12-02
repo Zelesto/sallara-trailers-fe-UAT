@@ -75,7 +75,10 @@ export default function UserDetails() {
   }
 
   // Safe data extraction
-  const username = user.username || 'Unknown User';
+  const displayName = [user.firstName, user.lastName].filter(Boolean).join(' ')
+    || user.username
+    || user.email
+    || 'Name missing';
   const email = user.email || 'No email provided';
   const enabled = user.enabled !== undefined ? user.enabled : false;
   const roles = user.roles || [];
@@ -142,7 +145,7 @@ export default function UserDetails() {
                   boxShadow: '0 4px 20px rgba(25, 118, 210, 0.3)',
                 }}
               >
-                {getInitials(username)}
+                {getInitials(displayName)}
               </Avatar>
               <Box
                 sx={{
@@ -160,7 +163,7 @@ export default function UserDetails() {
             </Box>
 
             <Typography variant="h5" fontWeight="600" gutterBottom>
-              {username}
+              {displayName}
             </Typography>
 
             <Chip
@@ -232,10 +235,28 @@ export default function UserDetails() {
             <Grid container spacing={2}>
               <Grid item xs={12} sm={6}>
                 <Typography variant="caption" color="text.secondary" display="block">
-                  User ID
+                  First name
                 </Typography>
                 <Typography variant="body1" fontWeight="500">
-                  #{user.id || 'N/A'}
+                  {user.firstName || 'Not provided'}
+                </Typography>
+              </Grid>
+
+              <Grid item xs={12} sm={6}>
+                <Typography variant="caption" color="text.secondary" display="block">
+                  Last name
+                </Typography>
+                <Typography variant="body1" fontWeight="500">
+                  {user.lastName || 'Not provided'}
+                </Typography>
+              </Grid>
+
+              <Grid item xs={12} sm={6}>
+                <Typography variant="caption" color="text.secondary" display="block">
+                  Username
+                </Typography>
+                <Typography variant="body1" fontWeight="500">
+                  {user.username || 'Not provided'}
                 </Typography>
               </Grid>
 

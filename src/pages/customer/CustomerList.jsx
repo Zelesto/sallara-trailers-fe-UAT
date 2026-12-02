@@ -409,9 +409,6 @@ const CustomerList = () => {
                             <Typography variant="body2" fontWeight={600} sx={{ fontSize: '0.8rem', color: '#111827' }}>
                               {customer.name}
                             </Typography>
-                            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.6rem' }}>
-                              ID: {customer.id}
-                            </Typography>
                           </Box>
                         </Box>
                       </TableCell>

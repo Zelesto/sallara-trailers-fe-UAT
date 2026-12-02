@@ -114,7 +114,7 @@ const PayablePage = () => {
         return {
           ...expense,
           id: expense.id,
-          billNumber: expense.expenseNumber || `EXP-${expense.id || 'N/A'}`,
+          billNumber: expense.expenseNumber || expense.referenceNumber || 'Expense reference unavailable',
           vendorName: expense.vendorName || expense.vendor || expense.description || 'Supplier',
           amount: Number(expense.amount || 0),
           currency: expense.currency || 'ZAR',

@@ -560,14 +560,14 @@ const AddFuelSlip = () => {
                   renderValue={(selected) => {
                     const trip = availableTrips.find(t => t.id && t.id.toString() === selected.toString());
                     return trip
-                      ? `${trip.tripNumber || `Trip #${trip.id}`} - ${trip.vehicleRegistration || 'No vehicle'}`
+                      ? `${trip.tripNumber || 'Trip details unavailable'} - ${trip.vehicleRegistration || 'No vehicle'}`
                       : '-- Select a Trip --';
                   }}
                 >
                   <MenuItem value="" sx={{ fontSize: '0.8rem' }}>-- Select a Trip --</MenuItem>
                   {availableTrips.map(trip => (
                     <MenuItem key={trip.id} value={trip.id} sx={{ fontSize: '0.8rem' }}>
-                      {`${trip.tripNumber || `Trip #${trip.id}`} - ${trip.originLocation || 'Origin'} → ${trip.destinationLocation || 'Destination'}`}
+                      {`${trip.tripNumber || 'Trip details unavailable'} - ${trip.originLocation || 'Origin'} → ${trip.destinationLocation || 'Destination'}`}
                     </MenuItem>
                   ))}
                 </Select>
@@ -895,7 +895,7 @@ const AddFuelSlip = () => {
                   <InfoItem label="Date" value={new Date(formData.transactionDate).toLocaleString()} />
                   <InfoItem label="Entry Mode" value={entryMode === 'trip' ? 'Trip-based' : 'Manual'} />
                   {formData.tripId && selectedTrip && (
-                    <InfoItem label="Trip" value={selectedTrip.tripNumber || `Trip #${selectedTrip.id}`} />
+                    <InfoItem label="Trip" value={selectedTrip.tripNumber || 'Trip details unavailable'} />
                   )}
                   <InfoItem label="Vehicle" value={extractRegistrationNumber(formData.vehicleManual)} />
                   <InfoItem label="Driver" value={formData.driverManual} />

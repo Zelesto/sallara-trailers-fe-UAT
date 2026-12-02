@@ -43,6 +43,8 @@ const UserForm = ({ mode = 'create' }) => {
   const [success, setSuccess] = useState(false);
 
   const [formData, setFormData] = useState({
+    firstName: '',
+    lastName: '',
     username: '',
     email: '',
     password: '',
@@ -102,6 +104,8 @@ const UserForm = ({ mode = 'create' }) => {
 
       if (userData) {
         setFormData({
+          firstName: userData.firstName || '',
+          lastName: userData.lastName || '',
           username: userData.username || '',
           email: userData.email || '',
           password: '',
@@ -145,6 +149,14 @@ const UserForm = ({ mode = 'create' }) => {
 
   const validateForm = () => {
     const errors = {};
+
+    if (!formData.firstName.trim()) {
+      errors.firstName = 'First name is required';
+    }
+
+    if (!formData.lastName.trim()) {
+      errors.lastName = 'Last name is required';
+    }
 
     if (!formData.username.trim()) {
       errors.username = 'Username is required';
@@ -201,6 +213,8 @@ const UserForm = ({ mode = 'create' }) => {
     try {
       // Prepare user data
       const userData = {
+        firstName: formData.firstName.trim(),
+        lastName: formData.lastName.trim(),
         username: formData.username.trim(),
         email: formData.email.trim(),
         enabled: formData.enabled,
@@ -277,13 +291,6 @@ const UserForm = ({ mode = 'create' }) => {
         <Typography variant="h5" fontWeight="600">
           {isEditMode ? 'Edit User' : 'Add New User'}
         </Typography>
-        {isEditMode && (
-          <Chip
-            label={`ID: ${id}`}
-            size="small"
-            sx={{ ml: 2 }}
-          />
-        )}
       </Box>
 
       {/* Success Message */}
@@ -308,6 +315,34 @@ const UserForm = ({ mode = 'create' }) => {
       <Paper sx={{ p: { xs: 2, sm: 3 }, borderRadius: 2 }}>
         <form onSubmit={handleSubmit}>
           <Grid container spacing={3}>
+            <Grid item xs={12} sm={6}>
+              <TextField
+                fullWidth
+                label="First name"
+                name="firstName"
+                value={formData.firstName}
+                onChange={handleChange}
+                error={!!formErrors.firstName}
+                helperText={formErrors.firstName}
+                required
+                disabled={loading}
+                autoComplete="given-name"
+              />
+            </Grid>
+            <Grid item xs={12} sm={6}>
+              <TextField
+                fullWidth
+                label="Last name"
+                name="lastName"
+                value={formData.lastName}
+                onChange={handleChange}
+                error={!!formErrors.lastName}
+                helperText={formErrors.lastName}
+                required
+                disabled={loading}
+                autoComplete="family-name"
+              />
+            </Grid>
             {/* Username */}
             <Grid item xs={12} sm={6}>
               <TextField

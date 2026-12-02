@@ -768,7 +768,7 @@ useEffect(() => {
         const trip = availableTrips.find(t => t.id && t.id.toString() === selected.toString());
         // ✅ FIX: Show trip number instead of ID
         return trip
-          ? `${trip.tripNumber || `Trip #${trip.id}`} - ${trip.originLocation || 'Origin'} → ${trip.destinationLocation || 'Destination'}`
+          ? `${trip.tripNumber || 'Trip details unavailable'} - ${trip.originLocation || 'Origin'} → ${trip.destinationLocation || 'Destination'}`
           : '-- Select a Trip --';
       }}
     >
@@ -777,7 +777,7 @@ useEffect(() => {
         <MenuItem key={trip.id} value={trip.id} sx={{ fontSize: '0.8rem' }}>
           <Box>
             <Typography sx={{ fontSize: '0.8rem', fontWeight: 500 }}>
-              {trip.tripNumber || `Trip #${trip.id}`} {/* ✅ Show trip number */}
+              {trip.tripNumber || 'Trip details unavailable'}
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>
               {trip.originLocation || 'Origin'} → {trip.destinationLocation || 'Destination'} | 
@@ -1176,7 +1176,7 @@ useEffect(() => {
                   {formData.tripId && selectedTrip && (
                     <InfoItem 
                       label="Trip" 
-                      value={selectedTrip.tripNumber || `Trip #${selectedTrip.id}`} 
+                      value={selectedTrip.tripNumber || 'Trip details unavailable'}
                     />
                   )}
                   <InfoItem label="Vehicle" value={extractRegistrationNumber(formData.vehicleManual)} />

@@ -365,7 +365,7 @@ const handleSubmit = async (e) => {
       const podId = createResult.id || createResult.data?.id;
       
       if (!podId) {
-        throw new Error('POD created but no ID returned');
+        throw new Error('The proof of delivery was created, but its details could not be loaded.');
       }
       
       // Step 2: If there's a file, upload it separately
@@ -598,7 +598,7 @@ const handleSubmit = async (e) => {
                 value={selectedTrip}
                 getOptionLabel={(option) => {
                   if (typeof option === 'string') return option;
-                  return `${option.tripNumber || option.id} - ${option.customerName || option.customer?.name || 'N/A'}`;
+                  return `${option.tripNumber || 'Trip details unavailable'} - ${option.customerName || option.customer?.name || 'N/A'}`;
                 }}
                 onChange={handleTripSelect}
                 onInputChange={(event, newInputValue) => {
@@ -622,7 +622,7 @@ const handleSubmit = async (e) => {
                   <li {...props}>
                     <Box>
                       <Typography variant="body2" fontWeight={500} sx={{ fontSize: { xs: '0.7rem', sm: '0.8rem' } }}>
-                        {option.tripNumber || `Trip #${option.id}`}
+                        {option.tripNumber || 'Trip details unavailable'}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" sx={{ fontSize: { xs: '0.55rem', sm: '0.65rem' } }}>
                         Customer: {option.customerName || option.customer?.name || 'N/A'} | 
