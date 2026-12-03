@@ -42,6 +42,7 @@ export type TimesheetEntry = {
   clock_out_time?: string;
   break_start_time?: string;
   break_end_time?: string;
+  punch_status?: string;
   total_hours?: number;
   status?: string;
 };
@@ -183,7 +184,7 @@ export async function api<T = unknown>(
       : undefined;
     const detail = typeof payload === 'string'
       ? payload
-      : String(body?.message ?? body?.error ?? response.statusText);
+      : String(body?.message ?? body?.error ?? body?.detail ?? response.statusText);
     if (response.status === 401) await clearToken();
     throw new ApiError(detail || `Request failed (${response.status}).`, response.status);
   }

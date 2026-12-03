@@ -92,7 +92,7 @@ const DebriefPOD = () => {
       // Pre-fill debrief data
       setDebriefData(prev => ({
         ...prev,
-        status: data.status === 'PENDING' ? 'DELIVERED' : data.status,
+        status: ['PENDING', 'SCANNED'].includes(data.status) ? 'DELIVERED' : data.status,
         notes: data.notes || '',
         receivedBy: data.receivedBy || data.uploadedBy || '',
         debriefedBy: data.uploadedBy || '',

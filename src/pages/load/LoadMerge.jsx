@@ -171,76 +171,43 @@ const LoadMerge = () => {
 
     setCalculatingDistances(true);
     setError('');
+    setSuccess('');
+    setDepotDistances({});
 
     try {
       const distances = {};
       
       for (const trip of selectedTrips) {
-        try {
-          // Calculate from depot to pickup (origin)
-          let fromDepotKm = 0;
-          let toDepotKm = 0;
+        const originAddress = [
+          trip.originStreetAddress,
+          trip.originCity,
+          trip.originProvince
+        ].filter(Boolean).join(', ');
+        const destAddress = [
+          trip.destinationStreetAddress,
+          trip.destinationCity,
+          trip.destinationProvince
+        ].filter(Boolean).join(', ');
 
-          // Get trip addresses
-          const originAddress = [
-            trip.originStreetAddress,
-            trip.originCity,
-            trip.originProvince
-          ].filter(Boolean).join(', ');
-
-          const destAddress = [
-            trip.destinationStreetAddress,
-            trip.destinationCity,
-            trip.destinationProvince
-          ].filter(Boolean).join(', ');
-
-          // Calculate from depot to origin if we have coordinates
-          if (selectedDepot.latitude && selectedDepot.longitude && originAddress) {
-            try {
-              const result = await routingService.calculateDistance(
-                `${selectedDepot.latitude},${selectedDepot.longitude}`,
-                originAddress
-              );
-              if (result?.distance) {
-                fromDepotKm = result.distance;
-              }
-            } catch (err) {
-              console.warn(`Failed to calculate from depot for trip ${trip.id}:`, err);
-            }
-          }
-
-          // Calculate from destination to depot
-          if (selectedDepot.latitude && selectedDepot.longitude && destAddress) {
-            try {
-              const result = await routingService.calculateDistance(
-                destAddress,
-                `${selectedDepot.latitude},${selectedDepot.longitude}`
-              );
-              if (result?.distance) {
-                toDepotKm = result.distance;
-              }
-            } catch (err) {
-              console.warn(`Failed to calculate to depot for trip ${trip.id}:`, err);
-            }
-          }
-
-          distances[trip.id] = {
-            fromDepotKm: Math.round(fromDepotKm * 10) / 10,
-            toDepotKm: Math.round(toDepotKm * 10) / 10,
-            totalDepotKm: Math.round((fromDepotKm + toDepotKm) * 10) / 10,
-          };
-
-        } catch (err) {
-          console.error(`Error calculating distances for trip ${trip.id}:`, err);
-          distances[trip.id] = { fromDepotKm: 0, toDepotKm: 0, totalDepotKm: 0 };
+        if (selectedDepot.latitude == null || selectedDepot.longitude == null || !originAddress || !destAddress) {
+          throw new Error(`Missing depot coordinates or trip addresses for trip ${trip.id}`);
         }
+        const depot = `${selectedDepot.latitude},${selectedDepot.longitude}`;
+        const fromDepotKm = (await routingService.calculateDistance(depot, originAddress)).distance;
+        const toDepotKm = (await routingService.calculateDistance(destAddress, depot)).distance;
+
+        distances[trip.id] = {
+          fromDepotKm: Math.round(fromDepotKm * 10) / 10,
+          toDepotKm: Math.round(toDepotKm * 10) / 10,
+          totalDepotKm: Math.round((fromDepotKm + toDepotKm) * 10) / 10,
+        };
       }
 
       setDepotDistances(distances);
       setSuccess('Depot distances calculated successfully');
     } catch (err) {
       console.error('Error calculating depot distances:', err);
-      setError('Failed to calculate depot distances');
+      setError(err.message || 'Failed to calculate depot distances');
     } finally {
       setCalculatingDistances(false);
     }

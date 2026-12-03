@@ -1,13 +1,6 @@
 // src/services/routingService.js
 
-/**
- * Free Routing Service using OpenRouteService (OpenStreetMap)
- * No API key needed for basic usage (2000 requests/day limit)
- * Alternative services available: Mapbox, GraphHopper, etc.
- */
-
-// Free OpenRouteService API key (demo key)
-const ORS_API_KEY = 'eyJvcmciOiI1YjNjZTM1OTc4NTExMTAwMDFjZjYyNDgiLCJpZCI6ImE4ZmFlZjFiNmFmMjQyNjQ4ZDA5MzBiOGRjMzIzMDlhIiwiaCI6Im11cm11cjY0In0='; // Get from https://openrouteservice.org/dev/#/signup
+import api from './api';
 
 // Alternative: Mapbox free tier (50k requests/month)
 const MAPBOX_TOKEN = typeof import.meta !== 'undefined' && import.meta.env
@@ -35,25 +28,6 @@ const parseCoordinates = (str) => {
   const [lat, lng] = str.split(',').map(coord => parseFloat(coord.trim()));
   if (isNaN(lat) || isNaN(lng)) return null;
   return { lat, lng };
-};
-
-/**
- * Helper: Format coordinates to string
- */
-const formatCoordinates = (lat, lng) => `${lat},${lng}`;
-
-/**
- * Helper: Get vehicle profile for routing
- */
-const getVehicleProfile = (vehicleType) => {
-  const profiles = {
-    TRUCK: 'driving-hgv',
-    TRAILER: 'driving-hgv',
-    VAN: 'driving-car',
-    CAR: 'driving-car',
-    MOTORCYCLE: 'driving-motorcycle'
-  };
-  return profiles[vehicleType] || 'driving-car';
 };
 
 /**
@@ -195,106 +169,15 @@ const geocodeWithCityOnly = async (location) => {
    DISTANCE CALCULATION FUNCTIONS
    ============================================================ */
 
-/**
- * Calculate direct distance using OpenRouteService with coordinates
- */
-const calculateDirectDistance = async (originCoords, destCoords) => {
-  const origin = parseCoordinates(originCoords);
-  const dest = parseCoordinates(destCoords);
-  
-  if (!origin || !dest) {
-    throw new Error('Invalid coordinates');
+const calculateBackendRoute = async (origin, destination, vehicleType) => {
+  const { data } = await api.post('/routing/route', { origin, destination, vehicleType });
+  if (!data.success || !Number.isFinite(data.distanceKm) || !Number.isFinite(data.durationMinutes)) {
+    throw new Error(data.errorMessage || 'Invalid routing response');
   }
-
-  const profile = 'driving-car';
-
-  const response = await fetch(
-    `https://api.openrouteservice.org/v2/directions/${profile}`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json, application/geo+json',
-        'Authorization': ORS_API_KEY
-      },
-      body: JSON.stringify({
-        coordinates: [
-          [origin.lng, origin.lat],
-          [dest.lng, dest.lat]
-        ],
-        instructions: false,
-        geometry: false
-      })
-    }
-  );
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`ORS error: ${response.status} - ${errorText}`);
-  }
-
-  const data = await response.json();
-
-  if (!data.features || data.features.length === 0) {
-    throw new Error('No route found');
-  }
-
-  const route = data.features[0];
-  const distance = route.properties.segments[0].distance / 1000;
-  const duration = route.properties.segments[0].duration / 3600;
-
   return {
-    distance: Math.round(distance * 10) / 10,
-    duration: Math.round(duration * 10) / 10
-  };
-};
-
-/**
- * Fallback distance calculation using city names (approximate)
- */
-const calculateFallbackDistance = (origin, destination) => {
-  const originParts = origin.toLowerCase().split(/[\s,]+/);
-  const destParts = destination.toLowerCase().split(/[\s,]+/);
-  
-  // Approximate distances between major South African cities
-  const cityDistances = {
-    'johannesburg': { 'durban': 570, 'capetown': 1400, 'pretoria': 55, 'bloemfontein': 400, 'benoni': 25 },
-    'durban': { 'johannesburg': 570, 'capetown': 1640, 'pretoria': 620, 'bloemfontein': 600 },
-    'capetown': { 'johannesburg': 1400, 'durban': 1640, 'pretoria': 1450, 'bloemfontein': 1000 },
-    'pretoria': { 'johannesburg': 55, 'durban': 620, 'capetown': 1450, 'bloemfontein': 450 },
-    'bloemfontein': { 'johannesburg': 400, 'durban': 600, 'capetown': 1000, 'pretoria': 450 },
-    'benoni': { 'johannesburg': 25, 'pretoria': 60, 'durban': 580 }
-  };
-  
-  let originCity = null;
-  let destCity = null;
-  
-  for (const part of originParts) {
-    if (part in cityDistances) {
-      originCity = part;
-      break;
-    }
-  }
-  
-  for (const part of destParts) {
-    if (part in cityDistances) {
-      destCity = part;
-      break;
-    }
-  }
-  
-  if (originCity && destCity && originCity in cityDistances && cityDistances[originCity][destCity]) {
-    const distance = cityDistances[originCity][destCity];
-    return {
-      distance: distance,
-      duration: Math.round(distance / 60 * 10) / 10
-    };
-  }
-  
-  // If no city match, return a default
-  return {
-    distance: 0,
-    duration: 0
+    distance: data.distanceKm,
+    duration: data.durationMinutes / 60,
+    provider: data.provider || 'backend'
   };
 };
 
@@ -311,48 +194,12 @@ export const routingService = {
    * @returns {Promise<Object>} - { distance: number, duration: number }
    */
   calculateDistance: async (origin, destination) => {
-    try {
-      if (!origin || !destination) {
-        return { distance: 0, duration: 0 };
-      }
-
-      // Check cache
-      const cacheKey = `${origin}|${destination}`.toLowerCase();
-      if (distanceCache.has(cacheKey)) {
-        return distanceCache.get(cacheKey);
-      }
-
-      // If coordinates are provided, use direct calculation
-      if (isCoordinate(origin) && isCoordinate(destination)) {
-        const result = await calculateDirectDistance(origin, destination);
-        distanceCache.set(cacheKey, result);
-        return result;
-      }
-
-      // Otherwise, geocode addresses first
-      try {
-        const originCoords = await routingService.geocodeLocation(origin);
-        const destCoords = await routingService.geocodeLocation(destination);
-        
-        const result = await calculateDirectDistance(
-          formatCoordinates(originCoords.lat, originCoords.lng),
-          formatCoordinates(destCoords.lat, destCoords.lng)
-        );
-        
-        distanceCache.set(cacheKey, result);
-        return result;
-        
-      } catch (geocodeError) {
-        console.warn('Geocoding failed, using fallback:', geocodeError.message);
-        const result = calculateFallbackDistance(origin, destination);
-        distanceCache.set(cacheKey, result);
-        return result;
-      }
-
-    } catch (error) {
-      console.error('Distance calculation error:', error);
-      return { distance: 0, duration: 0 };
-    }
+    if (!origin || !destination) throw new Error('Both origin and destination are required');
+    const cacheKey = `${origin}|${destination}`.toLowerCase();
+    if (distanceCache.has(cacheKey)) return distanceCache.get(cacheKey);
+    const result = await calculateBackendRoute(origin, destination, 'CAR');
+    distanceCache.set(cacheKey, result);
+    return result;
   },
 
   /**
@@ -382,7 +229,7 @@ export const routingService = {
           break;
         case 'ors':
         default:
-          metrics = await calculateWithOpenRouteService(origin, destination, vehicleType);
+          metrics = await calculateBackendRoute(origin, destination, vehicleType);
           break;
       }
 
@@ -394,7 +241,7 @@ export const routingService = {
         fuelConsumption: Math.round(fuelConsumption),
         coordinates: metrics.coordinates,
         routeGeometry: metrics.routeGeometry,
-        serviceUsed: service
+        serviceUsed: metrics.provider || service
       };
 
     } catch (error) {
@@ -687,7 +534,7 @@ export const routingService = {
    */
   getRouteOptions: async (origin, destination) => {
     try {
-      const fastest = await calculateWithOpenRouteService(origin, destination, 'TRUCK');
+      const fastest = await calculateBackendRoute(origin, destination, 'TRUCK');
       return [{
         type: 'fastest',
         distance: fastest.distance,
@@ -728,68 +575,6 @@ export const routingService = {
 /* ============================================================
    ROUTING PROVIDERS (ORS, MAPBOX, GRAPHHOPPER)
    ============================================================ */
-
-/**
- * Calculate with OpenRouteService (free, open-source)
- */
-async function calculateWithOpenRouteService(origin, destination, vehicleType) {
-  try {
-    const originCoords = await routingService.geocodeLocation(origin);
-    const destCoords = await routingService.geocodeLocation(destination);
-
-    const profile = getVehicleProfile(vehicleType);
-
-    const response = await fetch(
-      `https://api.openrouteservice.org/v2/directions/${profile}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json, application/geo+json',
-          'Authorization': ORS_API_KEY
-        },
-        body: JSON.stringify({
-          coordinates: [
-            [originCoords.lng, originCoords.lat],
-            [destCoords.lng, destCoords.lat]
-          ],
-          instructions: false,
-          geometry: true
-        })
-      }
-    );
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`OpenRouteService error: ${response.status} - ${errorText}`);
-    }
-
-    const data = await response.json();
-
-    if (!data.features || data.features.length === 0) {
-      throw new Error('No route found between locations');
-    }
-
-    const route = data.features[0];
-    const distance = route.properties.segments[0].distance / 1000;
-    const duration = route.properties.segments[0].duration / 3600;
-
-    return {
-      distance,
-      duration,
-      coordinates: {
-        origin: originCoords,
-        destination: destCoords
-      },
-      routeGeometry: route.geometry,
-      rawData: data
-    };
-
-  } catch (error) {
-    console.error('OpenRouteService calculation error:', error);
-    throw error;
-  }
-}
 
 /**
  * Calculate with Mapbox (free tier: 50k requests/month)

@@ -73,4 +73,14 @@ describe('driver API client', () => {
       status: 403,
     });
   });
+
+  it('surfaces problem-detail messages for server errors', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ detail: 'POD storage is unavailable' }), { status: 503 }),
+    );
+    await expect(apiCall('/pods/scan', { method: 'POST' })).rejects.toMatchObject({
+      message: 'POD storage is unavailable',
+      status: 503,
+    });
+  });
 });

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Sallara Driver",
     "slug": "trailers-driver",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "icon": "./assets/sallara-app-icon.png",
     "splash": {
       "image": "./assets/sallara-wordmark.png",
@@ -21,6 +21,12 @@
           "photosPermission": "Allow Sallara Driver to access photos for proof of delivery.",
           "cameraPermission": "Allow Sallara Driver to take proof-of-delivery photos.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Sallara Driver to record your location when signing in and punching attendance."
         }
       ],
       "expo-secure-store",

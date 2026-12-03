@@ -63,7 +63,6 @@ import {
 } from '@mui/x-date-pickers';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 
-import api from '../services/api';
 import { tripService } from '../services/tripService';
 import { driverService } from '../services/driverService';
 import { vehicleService } from '../services/vehicleService';
@@ -811,7 +810,7 @@ function TripForm({ open = false, onClose, mode = 'create', initialData, onSucce
     try {
       const [vRes, dRes, cRes, depotRes] = await Promise.all([
         safe(vehicleService.getAllVehicles(), 'vehicles'),
-        safe(driverService.getAllDrivers(), 'drivers'),
+        driverService.getAllDrivers(),
         safe(customerService.getActiveCustomers(), 'customers'),
         safe(depotService.getAllDepots(), 'depots'),
       ]);
@@ -829,20 +828,13 @@ function TripForm({ open = false, onClose, mode = 'create', initialData, onSucce
 
       setVehicles(keepAssigned(filterActiveVehicles(allVehicles), allVehicles, assignedVehicleId));
       setDrivers(keepAssigned(filterAvailableDrivers(allDrivers), allDrivers, assignedDriverId));
+      setSupervisors(allDrivers);
       setCustomers(allCustomers);
       setDepots(allDepots);
-
-      // Supervisors: use the authenticated API client. The previous raw fetch('/api/users')
-      // had no auth token and went to the FRONTEND host on Render, so the list was always empty.
-      try {
-        const usersResponse = await api.get('/users', { params: { roles: 'MANAGER,SUPER_ADMIN' } });
-        setSupervisors(unwrapList(usersResponse));
-      } catch (supErr) {
-        console.warn('Could not load supervisors:', supErr?.message);
-        setSupervisors([]);
-      }
     } catch (err) {
       console.error('Failed to load data:', err);
+      setDrivers([]);
+      setSupervisors([]);
       setError('Failed to load vehicles, drivers, or customers');
     } finally {
       setLoading(false);
@@ -873,6 +865,7 @@ function TripForm({ open = false, onClose, mode = 'create', initialData, onSucce
       } catch (error) {
         console.error('Failed to calculate depot distance:', error);
         setFromDepotKm('');
+        setError('Could not calculate the distance from the depot. Please enter it manually or try again.');
       } finally {
         setCalculatingDistance(false);
       }
@@ -899,6 +892,7 @@ function TripForm({ open = false, onClose, mode = 'create', initialData, onSucce
       } catch (error) {
         console.error('Failed to calculate depot distance:', error);
         setToDepotKm('');
+        setError('Could not calculate the distance to the depot. Please enter it manually or try again.');
       } finally {
         setCalculatingDistance(false);
       }
@@ -1039,6 +1033,9 @@ function TripForm({ open = false, onClose, mode = 'create', initialData, onSucce
 
     if (!form.vehicleId) errors.vehicleId = 'Please select a vehicle';
     if (!form.driverId) errors.driverId = 'Please select a driver';
+    if (form.supervisorId && !supervisors.some(s => String(s.id) === String(form.supervisorId))) {
+      errors.supervisorId = 'Please select a valid supervisor from the list';
+    }
     if (!form.commodityType) errors.commodityType = 'Please select commodity type';
 
     // Numbers: must be numeric and not negative (was: parseFloat("12abc") passed, negatives allowed)
@@ -1053,7 +1050,7 @@ function TripForm({ open = false, onClose, mode = 'create', initialData, onSucce
     });
 
     return errors;
-  }, [origin, destination, form]);
+  }, [origin, destination, form, supervisors]);
 
   /* ============================================================
      EVENT HANDLERS
@@ -1980,11 +1977,12 @@ function TripForm({ open = false, onClose, mode = 'create', initialData, onSucce
                     <Grid size={{ xs: 12, sm: 4 }}>
                       <FormControl fullWidth size="small">
                         <InputLabel sx={{ fontSize: { xs: '0.65rem', sm: '0.75rem' } }}>
-                          Supervisor
+                          Supervisor (driver record)
                         </InputLabel>
                         <Select
                           value={form.supervisorId}
-                          label="Supervisor"
+                          label="Supervisor (driver record)"
+                          error={Boolean(formErrors.supervisorId)}
                           onChange={(e) => handleFieldChange('supervisorId', e.target.value)}
                           sx={{
                             fontSize: { xs: '0.7rem', sm: '0.75rem' },
@@ -2000,6 +1998,7 @@ function TripForm({ open = false, onClose, mode = 'create', initialData, onSucce
                             </MenuItem>
                           ))}
                         </Select>
+                        {formErrors.supervisorId && <FormHelperText error>{formErrors.supervisorId}</FormHelperText>}
                       </FormControl>
                     </Grid>
                   </Grid>

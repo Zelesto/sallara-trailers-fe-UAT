@@ -2533,6 +2533,17 @@ const DriverDashboard = () => {
     }
   }, [id]);
 
+  useEffect(() => {
+    if (!id) return undefined;
+    const interval = setInterval(() => fetchTimesheetData(id), 30000);
+    const refresh = () => fetchTimesheetData(id);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [id]);
+
   const fetchDriverData = async (driverId) => {
   setLoading(true);
   try {

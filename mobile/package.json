@@ -1,6 +1,6 @@
 {
   "name": "trailers-driver",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
@@ -14,6 +14,7 @@
     "expo": "~58.1.0",
     "expo-file-system": "~58.0.15",
     "expo-image-picker": "~58.0.10",
+    "expo-location": "~58.0.24",
     "expo-secure-store": "~58.0.3",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",

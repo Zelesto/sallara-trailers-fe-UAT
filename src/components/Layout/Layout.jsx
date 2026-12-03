@@ -359,7 +359,9 @@ const MainLayout = () => {
     const items = [
       ...movements.map((item) => ({ ...item, kind: 'inventory' })),
       ...notifications.map((item) => ({ ...item, kind: 'notification' })),
-    ].sort((first, second) => new Date(second.createdAt || 0) - new Date(first.createdAt || 0));
+    ].sort((first, second) => Number(second.type === 'FUEL_SLIP_PENDING')
+      - Number(first.type === 'FUEL_SLIP_PENDING')
+      || new Date(second.createdAt || 0) - new Date(first.createdAt || 0));
     setPendingApprovalItems(items);
     setPendingApprovals(movements.length + unreadCount);
   };
@@ -455,14 +457,16 @@ const MainLayout = () => {
 
   const handleApprovalItemClick = async (item) => {
     if (item.kind === 'notification') {
-      if (!item.readAt) {
+      if (!item.readAt && item.type !== 'FUEL_SLIP_PENDING') {
         try {
           await notificationService.markRead(item.id);
         } catch (error) {
           console.error('Error marking notification as read:', error);
         }
       }
-      handleNavigation(item.targetPath || '/approvals');
+      handleNavigation(item.type === 'FUEL_SLIP_PENDING'
+        ? `/fuel/slips?verifyId=${item.entityId}`
+        : item.targetPath || '/approvals');
       fetchPendingApprovals();
       return;
     }
@@ -945,7 +949,7 @@ const MainLayout = () => {
                         </Typography>
                       </MenuItem>
                     ) : (
-                      pendingApprovalItems.slice(0, 5).map((item) => (
+                      pendingApprovalItems.map((item) => (
                         <MenuItem 
                           key={`${item.kind}-${item.id}`}
                           onClick={() => handleApprovalItemClick(item)}

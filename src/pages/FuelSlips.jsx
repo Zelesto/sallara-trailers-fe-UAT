@@ -1,6 +1,6 @@
 // src/pages/FuelSlips.jsx
 import React, { useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useEffect, useState, useMemo } from 'react';
 import { fuelService } from '../services/fuelService';
 import { vehicleService } from '../services/vehicleService';
@@ -377,6 +377,8 @@ const getDateRange = periodRange;
 function FuelSlips() {
   const params = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const verifySlipId = searchParams.get('verifyId');
   const { user } = useAuth();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
@@ -582,6 +584,7 @@ function FuelSlips() {
 
   const filteredSlips = useMemo(() => {
     let result = Array.isArray(slips) ? [...slips] : [];
+    if (verifySlipId) return result.filter((slip) => String(slip.id) === verifySlipId);
 
     const dateRange = getDateRange(period, customStartDate, customEndDate);
     result = result.filter((slip) => inPeriod(slip, dateRange));
@@ -616,6 +619,7 @@ function FuelSlips() {
     categoryFilter,
     searchTerm,
     getFuelCategory,
+    verifySlipId,
   ]);
 
   const summary = useMemo(() => {
@@ -727,6 +731,7 @@ function FuelSlips() {
       await fuelService.verifyFuelSlip(verifyId, currentUser);
       setVerifyDialogOpen(false);
       setVerifyId(null);
+      if (verifySlipId) setSearchParams({});
       await fetchSlips();
     } catch (err) {
       console.error('Failed to verify fuel slip:', err);
@@ -790,6 +795,9 @@ function FuelSlips() {
           </Typography>
         </Box>
         <Stack direction="row" spacing={1}>
+          {verifySlipId && (
+            <Button size="small" onClick={() => setSearchParams({})}>Show all slips</Button>
+          )}
           <Button
             variant="outlined"
             startIcon={<RefreshIcon sx={{ fontSize: { xs: '0.8rem', sm: '0.9rem' } }} />}

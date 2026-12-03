@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as Location from 'expo-location';
 import { api, ApiError, clearToken, createActionId, getStoredToken, saveToken } from './src/api';
 import {
   clearLocalData,
@@ -86,6 +87,27 @@ function formatLocalDateTime(date: Date) {
 
 function formatLocalDate(date: Date) {
   return formatLocalDateTime(date).slice(0, 10);
+}
+
+async function getRequiredLocation() {
+  const permission = await Location.requestForegroundPermissionsAsync();
+  if (!permission.granted) throw new Error('Location permission is required to sign in and record attendance.');
+  if (!await Location.hasServicesEnabledAsync()) throw new Error('Turn on location services and try again.');
+  const position = await Promise.race([
+    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Could not obtain a location fix. Try again.')), 20000)),
+  ]);
+  const { latitude, longitude } = position.coords;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error('Could not obtain a valid location fix. Try again.');
+  }
+  return { latitude, longitude };
+}
+
+function actionGroup(path: string, clientActionId: string) {
+  if (path === '/pods/scan' || path === '/driver/mobile/fuel-slips') return clientActionId;
+  const trip = path.match(/^\/driver\/mobile\/trips\/(\d+)\//);
+  return trip ? `trip:${trip[1]}` : path;
 }
 
 export default function App() {
@@ -204,8 +226,9 @@ export default function App() {
 
   async function refreshDriverData() {
     const today = new Date();
-    const startDate = new Date(today);
-    startDate.setMonth(startDate.getMonth() - 3);
+    const startDate = new Date(today.getFullYear(), today.getMonth() - 3, 1);
+    const lastDay = new Date(startDate.getFullYear(), startDate.getMonth() + 1, 0).getDate();
+    startDate.setDate(Math.min(today.getDate(), lastDay));
     const dateParam = (date: Date) => {
       const year = date.getFullYear();
       const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -214,7 +237,7 @@ export default function App() {
     };
 
     try {
-      const [allTrips, active, timesheetData, types, requests, balances, slips, money] = await Promise.all([
+      const results = await Promise.allSettled([
         fetchAllTrips(),
         api<TimesheetEntry | null>('/driver/mobile/timesheets/active'),
         api<TimesheetEntry[]>(
@@ -226,20 +249,31 @@ export default function App() {
         api<FuelSlip[]>('/driver/mobile/fuel-slips'),
         api<MoneyRequest[]>('/driver/mobile/money-requests'),
       ]);
+      const rejected = results.filter((result) => result.status === 'rejected');
+      const unauthorized = rejected.find((result) => result.reason instanceof ApiError && result.reason.status === 401);
+      if (unauthorized) throw unauthorized.reason;
+      const cached = await readCache<CachedDriverData>('driver-data');
+      const [tripsResult, activeResult, timesheetsResult, typesResult, requestsResult, balancesResult, slipsResult, moneyResult] = results;
+      const active = activeResult.status === 'fulfilled' ? activeResult.value : undefined;
       const data: CachedDriverData = {
-        trips: allTrips,
-        clockedIn: Boolean(active),
-        onBreak: Boolean(active?.break_start_time && !active?.break_end_time),
-        timesheets: timesheetData,
-        leaveTypes: types,
-        leaveRequests: requests,
-        leaveBalances: balances,
-        fuelSlips: slips,
-        moneyRequests: money,
+        trips: tripsResult.status === 'fulfilled' ? tripsResult.value : cached?.trips ?? [],
+        clockedIn: activeResult.status === 'fulfilled' ? Boolean(active) : cached?.clockedIn ?? false,
+        onBreak: activeResult.status === 'fulfilled' ? active?.punch_status === 'ON_BREAK' : cached?.onBreak ?? false,
+        timesheets: timesheetsResult.status === 'fulfilled' ? timesheetsResult.value : cached?.timesheets ?? [],
+        leaveTypes: typesResult.status === 'fulfilled' ? typesResult.value : cached?.leaveTypes ?? [],
+        leaveRequests: requestsResult.status === 'fulfilled' ? requestsResult.value : cached?.leaveRequests ?? [],
+        leaveBalances: balancesResult.status === 'fulfilled' ? balancesResult.value : cached?.leaveBalances ?? [],
+        fuelSlips: slipsResult.status === 'fulfilled' ? slipsResult.value : cached?.fuelSlips ?? [],
+        moneyRequests: moneyResult.status === 'fulfilled' ? moneyResult.value : cached?.moneyRequests ?? [],
       };
       applyDriverData(data);
       await saveCache('driver-data', data);
-      setOffline(false);
+      setOffline(activeResult.status === 'rejected');
+      if (rejected.length) {
+        const detail = rejected[0].reason instanceof Error ? rejected[0].reason.message : 'Server request failed.';
+        setMessage({ text: `Some data could not be refreshed: ${detail}`, error: true });
+      }
+      return rejected.length === 0;
     } catch (error) {
       if (error instanceof ApiError
         && (error.status === 401 || error.status === 403
@@ -250,6 +284,7 @@ export default function App() {
       if (!cachedData) throw error;
       applyDriverData(cachedData);
       setOffline(true);
+      return false;
     }
   }
 
@@ -330,11 +365,15 @@ export default function App() {
     let syncResult: 'SYNCED' | 'PENDING' | 'REVOKED' = 'SYNCED';
     try {
       const actions = await getQueuedActions();
+      const blockedGroups = new Set<string>();
       for (const action of actions) {
+        const group = actionGroup(action.path, action.clientActionId);
         if (action.status === 'NEEDS_ATTENTION') {
           syncResult = 'PENDING';
-          break;
+          blockedGroups.add(group);
+          continue;
         }
+        if (blockedGroups.has(group)) continue;
         try {
           const body = JSON.parse(action.body) as Record<string, string | number | undefined>;
           let requestBody: BodyInit;
@@ -357,10 +396,16 @@ export default function App() {
             body: requestBody,
             actionId: action.clientActionId,
           });
-          if (action.fileUri) await FileSystem.deleteAsync(action.fileUri, { idempotent: true });
           await completeQueuedAction(action.clientActionId);
+          if (action.fileUri) {
+            try {
+              await FileSystem.deleteAsync(action.fileUri, { idempotent: true });
+            } catch {
+              setMessage({ text: 'POD synced, but its local photo could not be removed.', error: true });
+            }
+          }
         } catch (error) {
-          if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          if (error instanceof ApiError && error.status === 401) {
             await revokeLocalAccess();
             syncResult = 'REVOKED';
             break;
@@ -373,10 +418,11 @@ export default function App() {
           setMessage({
             text: requiresAttention
               ? `An offline action needs attention: ${detail}`
-              : 'Some actions are saved offline and will retry when connected.',
+              : `Some actions are saved and will retry: ${detail}`,
             error: requiresAttention,
           });
-          break;
+          if (!requiresAttention && (!(error instanceof ApiError) || error.status < 500)) break;
+          blockedGroups.add(group);
         }
       }
       if (syncResult !== 'REVOKED') await refreshQueueState();
@@ -391,8 +437,9 @@ export default function App() {
     name: string;
     type: string;
   }) {
+    const clientActionId = createActionId();
     await enqueueAction({
-      clientActionId: createActionId(),
+      clientActionId,
       path,
       body,
       fileUri: file?.uri,
@@ -402,10 +449,10 @@ export default function App() {
     const syncResult = await syncPendingActions();
     if (syncResult === 'REVOKED') return 'Account access was revoked. Local app data has been cleared.';
     const remaining = await getQueuedActions();
-    if (remaining.length === 0) return 'Action synced.';
-    const blocked = remaining.find((action) => action.status === 'NEEDS_ATTENTION');
-    return blocked
-      ? `Action needs attention: ${blocked.lastError ?? blocked.path}`
+    const pending = remaining.find((action) => action.clientActionId === clientActionId);
+    if (!pending) return 'Action synced.';
+    return pending.status === 'NEEDS_ATTENTION'
+      ? `Action needs attention: ${pending.lastError ?? pending.path}`
       : 'Action saved on this device and will sync when connected.';
   }
 
@@ -419,9 +466,11 @@ export default function App() {
     try {
       await api('/auth/me');
       setOffline(false);
-      await syncPendingActions();
-      await refreshDriverData();
+      const result = await syncPendingActions();
+      if (result === 'REVOKED') return 'Account access was revoked. Local app data has been cleared.';
+      const refreshed = await refreshDriverData();
       const remaining = await getQueuedActions();
+      if (!refreshed) return 'Some data could not be refreshed. Try syncing again.';
       return remaining.length === 0
         ? 'Everything is up to date.'
         : 'Sync attempt finished; some actions remain queued.';
@@ -431,7 +480,8 @@ export default function App() {
         return 'Account access was revoked. Local app data has been cleared.';
       }
       setOffline(true);
-      return 'No connection. Saved data and queued actions remain on this device.';
+      const detail = error instanceof Error ? error.message : 'Connection failed.';
+      return `Sync failed: ${detail} Saved data and queued actions remain on this device.`;
     }
   }
 
@@ -456,7 +506,14 @@ export default function App() {
     setMessage(null);
     try {
       const result = await action();
-      if (result || success) setMessage({ text: result ?? success! });
+      if (result || success) {
+        const text = result ?? success!;
+        setMessage((current) => current?.error ? current : {
+          text,
+          error: text.startsWith('Action needs attention:') || text.startsWith('Some data could not')
+            || text.startsWith('Sync failed:'),
+        });
+      }
     } catch (error) {
       setMessage({
         text: error instanceof Error ? error.message : 'Something went wrong.',
@@ -469,9 +526,10 @@ export default function App() {
 
   async function signIn() {
     await runAction(async () => {
+      const location = await getRequiredLocation();
       const result = await api<{ token: string; user: User }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: email.trim(), password, mobileLocation: location }),
         authenticated: false,
       });
       if (!result.token || !result.user) {
@@ -516,10 +574,12 @@ export default function App() {
   async function punch(punchType: 'CLOCK_IN' | 'CLOCK_OUT' | 'BREAK_START' | 'BREAK_END') {
     if (!driver) return;
     await runAction(async () => {
+      const location = await getRequiredLocation();
       const result = await submitQueuedAction('/timesheet/punch', {
         driver_id: driver.id,
         punch_type: punchType,
-        location: 'Driver App',
+        location: 'Driver App GPS',
+        ...location,
         occurred_at: formatLocalDateTime(new Date()),
       });
       await refreshDriverData();
@@ -905,7 +965,7 @@ export default function App() {
             <FeatureTile
               icon="time-outline"
               title="Clock & leave"
-              subtitle={onBreak ? 'On break' : clockedIn ? 'Clocked in' : 'Clocked out'}
+              subtitle={hasQueuedAction('/timesheet/punch') ? 'Punch pending sync' : offline ? 'Status unverified' : onBreak ? 'On break' : clockedIn ? 'Clocked in' : 'Clocked out'}
               onPress={() => setScreen('clock')}
             />
             <FeatureTile
