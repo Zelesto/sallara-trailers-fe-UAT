@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { recordIssueRequestId } from './issueDiagnostics';
 
 const tokenKey = 'trailers-driver-token';
 const baseUrl = process.env.EXPO_PUBLIC_API_BASE_URL?.replace(/\/+$/, '');
@@ -148,6 +149,11 @@ export async function api<T = unknown>(
 
   const headers = new Headers(options.headers);
   const method = options.method?.toUpperCase() ?? 'GET';
+  if (!path.startsWith('/issue-reports')) {
+    const requestId = createActionId();
+    headers.set('X-Request-ID', requestId);
+    recordIssueRequestId(requestId);
+  }
   const hasIdempotentDriverAction =
     path.startsWith('/driver/mobile/')
     || path === '/timesheet/punch'

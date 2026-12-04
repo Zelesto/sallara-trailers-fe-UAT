@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ComponentRef } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import {
   AppState,
@@ -46,6 +46,8 @@ import {
   partitionTrips,
   tripDate,
 } from './src/driverPresentation';
+import IssueReportControl from './src/IssueReportControl';
+import { clearIssueDiagnostics, startIssueConsoleCapture } from './src/issueDiagnostics';
 import sallaraWordmark from './assets/sallara-wordmark.png';
 
 type Message = { text: string; error?: boolean } | null;
@@ -111,6 +113,7 @@ function actionGroup(path: string, clientActionId: string) {
 }
 
 export default function App() {
+  const screenCaptureRef = useRef<ComponentRef<typeof View>>(null);
   const [user, setUser] = useState<User | null>(null);
   const [driver, setDriver] = useState<Driver | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -158,6 +161,8 @@ export default function App() {
   const [moneyAmount, setMoneyAmount] = useState('');
   const [moneyReason, setMoneyReason] = useState('');
   const syncing = useRef(false);
+
+  useEffect(() => startIssueConsoleCapture(), []);
 
   useEffect(() => {
     let active = true;
@@ -535,6 +540,7 @@ export default function App() {
       if (!result.token || !result.user) {
         throw new Error('The server returned an invalid sign-in response.');
       }
+      clearIssueDiagnostics();
       await saveToken(result.token);
       const currentDriver = await connectDriver();
       await saveCache('driver-session', { user: result.user, driver: currentDriver });
@@ -544,6 +550,7 @@ export default function App() {
   }
 
   async function signOut() {
+    clearIssueDiagnostics();
     const fileCleanupFailed = await clearQueuedFiles();
     await clearToken();
     await clearLocalData();
@@ -924,6 +931,7 @@ export default function App() {
   return (
     <View style={styles.page}>
       <StatusBar style="dark" />
+      <View ref={screenCaptureRef} collapsable={false} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           {screen === 'home' ? (
@@ -1423,6 +1431,12 @@ export default function App() {
         )}
         {loading && <ActivityIndicator color={palette.orange} style={styles.spinner} />}
       </ScrollView>
+      </View>
+      <IssueReportControl
+        visible={Boolean(user && driver)}
+        captureTarget={screenCaptureRef}
+        page={screen}
+      />
     </View>
   );
 }

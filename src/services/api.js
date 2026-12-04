@@ -1,5 +1,6 @@
 // src/api/axiosConfig.js
 import axios from 'axios';
+import { recordRequestId } from './issueDiagnostics';
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:8081/api';
@@ -49,6 +50,12 @@ let isRedirecting = false;
 api.interceptors.request.use(
   (config) => {
     const fullUrl = `${config.baseURL}${config.url}`;
+    if (!config.url?.includes('/issue-reports')) {
+      const requestId = globalThis.crypto?.randomUUID?.()
+        || `req-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      config.headers['X-Request-ID'] = requestId;
+      recordRequestId(requestId);
+    }
     console.log(`🌐 ${config.method?.toUpperCase()} ${fullUrl}`);
 
     const token = localStorage.getItem('token');

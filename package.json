@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run src/services/reportService.test.js src/services/user.test.js src/services/enumService.test.js src/services/timesheetService.test.js",
+    "test": "vitest run src/services/reportService.test.js src/services/user.test.js src/services/enumService.test.js src/services/timesheetService.test.js src/services/issueDiagnostics.test.js",
     "lint": "eslint src --ext js,jsx --report-unused-disable-directives --max-warnings 0"
   },
   "dependencies": {
@@ -30,6 +30,7 @@
     "dayjs": "^1.11.21",
     "devextreme": "^25.2.3",
     "devextreme-react": "^25.2.9",
+    "html2canvas": "^1.4.1",
     "luxon": "^3.7.2",
     "react": "^18.3.1",
     "react-chartjs-2": "^5.3.1",

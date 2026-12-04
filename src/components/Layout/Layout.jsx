@@ -69,6 +69,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { inventoryMovementService } from '../../services/inventoryMovementService';
 import notificationService from '../../services/notificationService';
+import { clearIssueDiagnostics } from '../../services/issueDiagnostics';
 
 // Import your logo images
 import fullLogoImage from '../assets/img/PGSALogo.png';
@@ -77,6 +78,7 @@ import collapsedLogoImage from '../assets/img/SALLogo_sml.png';
 import Breadcrumbs from './Breadcrumbs';
 import TripForm from '../../pages/TripForm';
 import appVersion from '../../constants/appVersion';
+import IssueReportWidget from '../IssueReportWidget';
 
 const drawerWidth = 240;
 const collapsedDrawerWidth = 64;
@@ -475,6 +477,7 @@ const MainLayout = () => {
 
   const handleLogout = () => {
     handleUserMenuClose();
+    clearIssueDiagnostics();
     logout();
   };
 
@@ -1168,6 +1171,7 @@ const MainLayout = () => {
           }
         }}
       />
+      <IssueReportWidget />
     </Box>
   );
 };

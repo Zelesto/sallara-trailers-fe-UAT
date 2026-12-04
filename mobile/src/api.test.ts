@@ -35,6 +35,7 @@ describe('driver API client', () => {
     const headers = new Headers(options?.headers);
     expect(url).toBe('https://trailers-backend.onrender.com/api/timesheet/punch');
     expect(headers.get('Authorization')).toBe('Bearer driver-token');
+    expect(headers.get('X-Request-ID')).toMatch(/^[a-f0-9-]{36}$/i);
     expect(headers.get('X-Client-Action-Id')).toBe('4c39fbc1-6331-4c36-a84f-b60d204b19e8');
   });
 
