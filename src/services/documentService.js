@@ -61,11 +61,14 @@ const documentService = {
     try {
       console.log(`📥 Fetching documents for driver ${driverId}`);
       const response = await api.get(`/documents/driver/${driverId}`);
-      console.log(`✅ Found ${response?.length || 0} documents for driver ${driverId}`);
-      return response || [];
+      if (!Array.isArray(response.data)) {
+        throw new Error('Invalid driver documents response');
+      }
+      console.log(`✅ Found ${response.data.length} documents for driver ${driverId}`);
+      return response.data;
     } catch (error) {
       console.error(`❌ Error fetching documents for driver ${driverId}:`, error);
-      return [];
+      throw error;
     }
   },
 

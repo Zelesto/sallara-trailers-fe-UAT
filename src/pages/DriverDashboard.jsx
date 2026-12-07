@@ -2033,9 +2033,10 @@ const DocumentsTab = ({ driverId }) => {
 
   const fetchDocuments = async () => {
     setLoading(true);
+    setError(null);
     try {
       const docs = await documentService.getDriverDocuments(driverId);
-      setDocuments(docs || []);
+      setDocuments(docs);
     } catch (err) {
       console.error('Error fetching documents:', err);
       setError('Failed to load documents');

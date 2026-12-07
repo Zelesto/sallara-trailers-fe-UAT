@@ -148,7 +148,7 @@ export default function IssueReportWidget() {
       setServerLogs([]);
       setConsent(false);
     } catch (submitError) {
-      setError(submitError.response?.data?.detail || submitError.message || 'Could not send issue report.');
+      setError(submitError.data?.detail || submitError.response?.data?.detail || submitError.message || 'Could not send issue report.');
     } finally {
       setSubmitting(false);
     }
