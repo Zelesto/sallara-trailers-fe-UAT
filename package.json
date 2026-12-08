@@ -41,6 +41,9 @@
     "recharts": "^3.10.1",
     "sass": "^1.102.0"
   },
+  "overrides": {
+    "react-router@<8.5.1": "8.5.1"
+  },
   "devDependencies": {
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
